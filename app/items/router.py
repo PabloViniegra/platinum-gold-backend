@@ -1,6 +1,6 @@
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Path, Request
 
 from app.auth.dependencies import require_scopes
 from app.core.exceptions import ErrorResponse
@@ -65,7 +65,7 @@ async def get_random_item(
 
 @router.get("/{item_id}", response_model=ItemResponse, responses=ITEM_RESPONSES)
 async def get_item(
-    item_id: int,
+    item_id: Annotated[int, Path(gt=0)],
     service: Annotated[ItemService, Depends(get_item_service)],
 ) -> ItemResponse:
     return await service.get_by_game_id(item_id)

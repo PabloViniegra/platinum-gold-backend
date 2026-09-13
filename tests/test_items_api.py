@@ -418,6 +418,58 @@ async def test_list_items_rejects_invalid_query() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"search": "x" * 101},
+        {"type": "x" * 33},
+        {"version": "x" * 65},
+        {"offset": 10_001},
+    ],
+)
+async def test_list_items_rejects_oversized_query_params(
+    params: dict[str, object],
+) -> None:
+    repository = FakeItemRepository([BRIMSTONE])
+    app = build_items_app(repository)
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://test",
+    ) as client:
+        response = await client.get(
+            "/v1/items",
+            params=params,
+            headers={"X-API-Key": "ak_valid"},
+        )
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "VALIDATION_ERROR"
+    assert repository.list_calls == 0
+    assert repository.count_calls == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("item_id", [0, -1])
+async def test_item_id_must_be_positive(item_id: int) -> None:
+    repository = FakeItemRepository([BRIMSTONE])
+    app = build_items_app(repository)
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://test",
+    ) as client:
+        response = await client.get(
+            f"/v1/items/{item_id}",
+            headers={"X-API-Key": "ak_valid"},
+        )
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "VALIDATION_ERROR"
+    assert repository.get_calls == 0
+
+
+@pytest.mark.asyncio
 async def test_random_item_returns_item() -> None:
     app = build_items_app(FakeItemRepository([BRIMSTONE]))
 
