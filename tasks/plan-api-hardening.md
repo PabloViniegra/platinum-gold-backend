@@ -35,14 +35,14 @@ los nuevos 422 y 429 definidos en `tasks/spec-api-hardening.md`.
 
 ### Phase 2: Rate limiting
 
-- [ ] Task 5: Implementar el rate limiter determinista con Redis y fail-open.
-- [ ] Task 6: Conectarlo a rutas protegidas, errors y OpenAPI con tests HTTP.
+- [x] Task 5: Implementar el rate limiter determinista con Redis y fail-open.
+- [x] Task 6: Conectarlo a rutas protegidas, errors y OpenAPI con tests HTTP.
 
 ### Checkpoint: Rate limit
 
-- [ ] 100 solicitudes pasan, la 101 responde 429.
-- [ ] Los headers de cuota y `Retry-After` se conservan en 200 y 429.
-- [ ] Redis caído no bloquea el acceso válido.
+- [x] 100 solicitudes pasan, la 101 responde 429.
+- [x] Los headers de cuota y `Retry-After` se conservan en 200 y 429.
+- [x] Redis caído no bloquea el acceso válido.
 
 ### Phase 3: Complete verification
 

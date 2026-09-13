@@ -7,6 +7,11 @@ from redis.exceptions import DataError, ResponseError
 
 from app.auth.dependencies import get_api_key_verifier
 from app.auth.principal import ApiPrincipal
+from app.auth.rate_limit import (
+    RateLimitDecision,
+    RateLimiter,
+    get_rate_limiter,
+)
 from app.core.config import Settings
 from app.items.cache import CacheLookup
 from app.items.dependencies import get_item_cache, get_item_repository
@@ -36,6 +41,16 @@ class FakeVerifier:
 
     async def verify(self, secret: str) -> ApiPrincipal:
         return self.principal
+
+
+class FakeRateLimiter:
+    def __init__(self, decision: RateLimitDecision | None = None) -> None:
+        self.decision = decision
+        self.api_keys: list[str] = []
+
+    async def check(self, api_key: str) -> RateLimitDecision | None:
+        self.api_keys.append(api_key)
+        return self.decision
 
 
 class FakeItemRepository:
@@ -217,6 +232,7 @@ def build_items_app(
     *,
     scopes: frozenset[str] = frozenset({"api:access"}),
     cache: FakeItemCache | None = None,
+    rate_limiter: RateLimiter | None = None,
 ):
     app = create_app(build_settings())
     app.dependency_overrides[get_api_key_verifier] = lambda: FakeVerifier(
@@ -224,6 +240,9 @@ def build_items_app(
     )
     app.dependency_overrides[get_item_repository] = lambda: repository
     app.dependency_overrides[get_item_cache] = lambda: cache or FakeItemCache()
+    app.dependency_overrides[get_rate_limiter] = lambda: (
+        rate_limiter or FakeRateLimiter()
+    )
     return app
 
 
@@ -428,7 +447,7 @@ async def test_list_items_rejects_invalid_query() -> None:
     ],
 )
 async def test_list_items_rejects_oversized_query_params(
-    params: dict[str, object],
+    params: dict[str, str | int],
 ) -> None:
     repository = FakeItemRepository([BRIMSTONE])
     app = build_items_app(repository)
@@ -506,6 +525,120 @@ async def test_random_item_without_match_returns_404() -> None:
             "message": "No item matches the given filters",
         }
     }
+
+
+@pytest.mark.asyncio
+async def test_rate_limit_headers_are_added_to_successful_response() -> None:
+    limiter = FakeRateLimiter(
+        RateLimitDecision(
+            allowed=True,
+            limit=100,
+            remaining=99,
+            reset_at=1_020,
+            retry_after=None,
+        )
+    )
+    app = build_items_app(
+        FakeItemRepository([BRIMSTONE]),
+        rate_limiter=limiter,
+    )
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://test",
+    ) as client:
+        response = await client.get(
+            "/v1/items/118",
+            headers={"X-API-Key": "ak_valid"},
+        )
+
+    assert response.status_code == 200
+    assert response.headers["X-RateLimit-Limit"] == "100"
+    assert response.headers["X-RateLimit-Remaining"] == "99"
+    assert response.headers["X-RateLimit-Reset"] == "1020"
+    assert "Retry-After" not in response.headers
+    assert limiter.api_keys == ["ak_valid"]
+
+
+@pytest.mark.asyncio
+async def test_rate_limit_rejection_returns_429_and_quota_headers() -> None:
+    limiter = FakeRateLimiter(
+        RateLimitDecision(
+            allowed=False,
+            limit=100,
+            remaining=0,
+            reset_at=1_020,
+            retry_after=20,
+        )
+    )
+    repository = FakeItemRepository([BRIMSTONE])
+    app = build_items_app(repository, rate_limiter=limiter)
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://test",
+    ) as client:
+        response = await client.get(
+            "/v1/items/118",
+            headers={"X-API-Key": "ak_valid"},
+        )
+
+    assert response.status_code == 429
+    assert response.json() == {
+        "error": {
+            "code": "RATE_LIMIT_EXCEEDED",
+            "message": "Rate limit exceeded",
+        }
+    }
+    assert response.headers["X-RateLimit-Limit"] == "100"
+    assert response.headers["X-RateLimit-Remaining"] == "0"
+    assert response.headers["X-RateLimit-Reset"] == "1020"
+    assert response.headers["Retry-After"] == "20"
+    assert repository.get_calls == 0
+
+
+@pytest.mark.asyncio
+async def test_rate_limiter_runs_after_authentication() -> None:
+    limiter = FakeRateLimiter(
+        RateLimitDecision(
+            allowed=False,
+            limit=100,
+            remaining=0,
+            reset_at=1_020,
+            retry_after=20,
+        )
+    )
+    app = build_items_app(FakeItemRepository([BRIMSTONE]), rate_limiter=limiter)
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://test",
+    ) as client:
+        response = await client.get("/v1/items/118")
+
+    assert response.status_code == 401
+    assert limiter.api_keys == []
+
+
+@pytest.mark.asyncio
+async def test_rate_limiter_failure_keeps_valid_request_available() -> None:
+    limiter = FakeRateLimiter()
+    app = build_items_app(
+        FakeItemRepository([BRIMSTONE]),
+        rate_limiter=limiter,
+    )
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://test",
+    ) as client:
+        response = await client.get(
+            "/v1/items/118",
+            headers={"X-API-Key": "ak_valid"},
+        )
+
+    assert response.status_code == 200
+    assert "X-RateLimit-Limit" not in response.headers
 
 
 @pytest.mark.asyncio
@@ -814,3 +947,11 @@ def test_openapi_documents_item_routes() -> None:
         "/v1/meta",
     ):
         assert paths[path]["get"]["security"] == [{"X-API-Key": []}]
+
+    headers = paths["/v1/items/{item_id}"]["get"]["responses"]["429"]["headers"]
+    assert set(headers) == {
+        "Retry-After",
+        "X-RateLimit-Limit",
+        "X-RateLimit-Remaining",
+        "X-RateLimit-Reset",
+    }

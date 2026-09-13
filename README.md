@@ -45,7 +45,7 @@ This repository implements the executable foundation described in `tasks/spec.md
 the Clerk API-key authentication layer described in `tasks/spec-auth.md`, the
 authenticated read API for items, the generational Redis cache, and the offline
 ingestion flow described in `tasks/spec-initial-ingestion.md`. Rate limiting is
-not implemented yet.
+enforced at 100 requests per minute per API key on authenticated data routes.
 
 The service exposes structured catalog data for **The Binding of Isaac**.
 PostgreSQL is the source of truth. Redis provides disposable runtime
@@ -144,6 +144,13 @@ absent.
 
 Every response includes an `X-Request-ID` header. A valid client-provided
 request ID is preserved; otherwise the API generates a UUID.
+
+Authenticated data routes also include `X-RateLimit-Limit`,
+`X-RateLimit-Remaining`, and `X-RateLimit-Reset` headers. The fixed-window limit
+is 100 requests per API key every 60 seconds. When the limit is exceeded, the API
+returns `429` with `Retry-After` and the standard error envelope. If Redis is
+temporarily unavailable for rate limiting, the request proceeds without quota
+headers and the event is logged; authentication remains fail-closed.
 
 ## Health Checks
 

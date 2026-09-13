@@ -6,6 +6,7 @@ from fastapi import FastAPI
 from fastapi.openapi.utils import get_openapi
 
 from app.auth.clerk import bind_api_key_verifier
+from app.auth.rate_limit import ApiKeyRateLimiter, RateLimitRedis
 from app.core.config import Settings
 from app.core.database import create_database
 from app.core.exceptions import register_exception_handlers
@@ -35,6 +36,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 list_ttl_seconds=runtime_settings.cache_list_ttl_seconds,
                 meta_ttl_seconds=runtime_settings.cache_meta_ttl_seconds,
             )
+            rate_limiter = ApiKeyRateLimiter(cast(RateLimitRedis, redis))
             secret = (
                 runtime_settings.clerk_secret_key.get_secret_value()
                 if runtime_settings.clerk_secret_key is not None
@@ -46,6 +48,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.session_factory = session_factory
             app.state.redis = redis
             app.state.item_cache = item_cache
+            app.state.rate_limiter = rate_limiter
             app.state.api_key_verifier = await bind_api_key_verifier(
                 stack,
                 secret,

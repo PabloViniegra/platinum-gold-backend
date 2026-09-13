@@ -5,7 +5,7 @@
 - [ ] Invalidar Redis solo cuando se publica un dataset nuevo.
 - [x] Crear índice Alembic para `introduced_in_version`.
 - [x] Clasificar errores SQLAlchemy operativos frente a errores de programación.
-- [ ] Implementar rate limiter Redis por API key: 100/60 s.
-- [ ] Añadir respuestas 429, headers de cuota y `Retry-After`.
+- [x] Implementar rate limiter Redis por API key: 100/60 s.
+- [x] Añadir respuestas 429, headers de cuota y `Retry-After`.
 - [ ] Añadir tests unitarios, HTTP e integración aplicables.
 - [ ] Documentar el comportamiento en README.
