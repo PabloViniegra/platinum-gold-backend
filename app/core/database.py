@@ -2,6 +2,13 @@ import ssl
 from collections.abc import AsyncGenerator
 from typing import Protocol, cast
 
+from asyncpg import (  # type: ignore[reportMissingTypeStubs]
+    CannotConnectNowError,
+    PostgresConnectionError,
+)
+from asyncpg import (  # type: ignore[reportMissingTypeStubs]
+    InterfaceError as AsyncpgInterfaceError,
+)
 from fastapi import Request
 from pydantic import SecretStr
 from sqlalchemy import MetaData
@@ -9,7 +16,6 @@ from sqlalchemy.exc import (
     DBAPIError,
     DisconnectionError,
     InterfaceError,
-    OperationalError,
     SQLAlchemyError,
 )
 from sqlalchemy.exc import (
@@ -46,16 +52,27 @@ class DatabaseSettings(Protocol):
     def database_requires_tls(self) -> bool: ...
 
 
+DATABASE_CONNECTION_ERRORS = (
+    AsyncpgInterfaceError,
+    CannotConnectNowError,
+    OSError,
+    PostgresConnectionError,
+    TimeoutError,
+)
+
+
 def is_database_unavailable(exception: SQLAlchemyError) -> bool:
-    return isinstance(
+    if isinstance(
         exception,
-        (
-            DisconnectionError,
-            InterfaceError,
-            OperationalError,
-            SQLAlchemyTimeoutError,
-        ),
-    ) or (isinstance(exception, DBAPIError) and exception.connection_invalidated)
+        (DisconnectionError, InterfaceError, SQLAlchemyTimeoutError),
+    ):
+        return True
+    if not isinstance(exception, DBAPIError):
+        return False
+    return exception.connection_invalidated or isinstance(
+        exception.orig,
+        DATABASE_CONNECTION_ERRORS,
+    )
 
 
 def create_database(

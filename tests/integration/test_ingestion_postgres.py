@@ -433,8 +433,8 @@ async def test_concurrent_ingestions_make_older_run_a_noop(
     newer_lock_acquired = asyncio.Event()
     older_lock_requested = asyncio.Event()
     release_newer_lock = asyncio.Event()
-    newer_task: asyncio.Task[datetime] | None = None
-    older_task: asyncio.Task[datetime] | None = None
+    newer_task: asyncio.Task[datetime | None] | None = None
+    older_task: asyncio.Task[datetime | None] | None = None
 
     try:
         newer_task = asyncio.create_task(
@@ -471,7 +471,7 @@ async def test_concurrent_ingestions_make_older_run_a_noop(
             metadata = await capture_metadata_state(session)
 
         assert newer_result == newer_sync
-        assert older_result == newer_sync
+        assert older_result is None
         assert newer_item is not None
         assert newer_item["name"] == "Newer Item"
         assert older_item == previous_older_item
@@ -480,7 +480,7 @@ async def test_concurrent_ingestions_make_older_run_a_noop(
         assert metadata["last_sync"] == newer_sync
     finally:
         release_newer_lock.set()
-        tasks: list[asyncio.Task[datetime]] = []
+        tasks: list[asyncio.Task[datetime | None]] = []
         if newer_task is not None:
             tasks.append(newer_task)
         if older_task is not None:

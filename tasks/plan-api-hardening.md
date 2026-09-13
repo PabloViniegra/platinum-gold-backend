@@ -23,15 +23,15 @@ los nuevos 422 y 429 definidos en `tasks/spec-api-hardening.md`.
 
 ### Phase 1: Input and persistence safety
 
-- [ ] Task 1: Añadir límites a filtros, `offset` e `item_id` con tests HTTP.
-- [ ] Task 2: Señalizar no-op con `None` y corregir la invalidación.
+- [x] Task 1: Añadir límites a filtros, `offset` e `item_id` con tests HTTP.
+- [x] Task 2: Señalizar no-op con `None` y corregir la invalidación.
 - [x] Task 3: Añadir el índice reversible de `introduced_in_version`.
 - [x] Task 4: Separar errores DB operativos de errores SQLAlchemy no operativos.
 
 ### Checkpoint: Safety
 
-- [ ] Tests de schemas, API, ingesta y repository pasan.
-- [ ] La migración tiene `upgrade` y `downgrade`.
+- [x] Tests de schemas, API, ingesta y repository pasan.
+- [x] La migración tiene `upgrade` y `downgrade`.
 
 ### Phase 2: Rate limiting
 
@@ -46,9 +46,12 @@ los nuevos 422 y 429 definidos en `tasks/spec-api-hardening.md`.
 
 ### Phase 3: Complete verification
 
-- [ ] Actualizar README con el rate limit.
-- [ ] Ejecutar pytest, Ruff, formato y Pyright.
+- [x] Actualizar README con el rate limit.
+- [x] Ejecutar pytest, Ruff, formato y Pyright.
 - [ ] Ejecutar integración PostgreSQL si hay una base `_test` disponible.
+
+La integración PostgreSQL no se ejecutó porque no había ningún servicio
+disponible (`docker compose ps` no mostró contenedores).
 
 ## Risks and Mitigations
 

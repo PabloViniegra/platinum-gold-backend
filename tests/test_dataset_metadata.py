@@ -68,11 +68,10 @@ def test_alembic_env_imports_dataset_metadata_model() -> None:
     assert "app.meta.models" in Path("alembic/env.py").read_text()
 
 
-def test_latest_migration_creates_and_drops_dataset_metadata() -> None:
+def test_dataset_metadata_migration_creates_and_drops_dataset_metadata() -> None:
     script = ScriptDirectory.from_config(Config("alembic.ini"))
-    head = script.get_current_head()
-    assert head is not None
-    revision = script.get_revision(head)
+    revision = script.get_revision("4f7c8e9a1b2d")
+    assert revision is not None
     source = " ".join(Path(revision.path).read_text().split())
 
     assert "op.create_table(" in source
