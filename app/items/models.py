@@ -18,7 +18,7 @@ class Item(Base):
     item_type: Mapped[str | None] = mapped_column(Text, index=True)
     recharge_time: Mapped[str | None] = mapped_column(Text)
     image_url: Mapped[str] = mapped_column(Text)
-    introduced_in_version: Mapped[str | None] = mapped_column(Text)
+    introduced_in_version: Mapped[str | None] = mapped_column(Text, index=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),

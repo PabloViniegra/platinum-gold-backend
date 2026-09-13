@@ -4,7 +4,7 @@ from typing import Any, Protocol, cast
 
 from asyncpg import (  # type: ignore[reportMissingTypeStubs]
     InterfaceError,
-    PostgresError,
+    PostgresConnectionError,
 )
 from sqlalchemy import Result, func, select
 from sqlalchemy.dialects.postgresql import insert
@@ -12,6 +12,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import Executable
 
+from app.core.database import is_database_unavailable
 from app.core.exceptions import AppError
 from app.ingestion.schemas import ItemImport
 from app.items.models import Item
@@ -117,10 +118,17 @@ class SqlAlchemyIngestionRepository:
         except (
             InterfaceError,
             OSError,
-            PostgresError,
+            PostgresConnectionError,
             TimeoutError,
-            SQLAlchemyError,
         ) as exc:
+            raise AppError(
+                503,
+                "SERVICE_UNAVAILABLE",
+                "A required service is unavailable",
+            ) from exc
+        except SQLAlchemyError as exc:
+            if not is_database_unavailable(exc):
+                raise
             raise AppError(
                 503,
                 "SERVICE_UNAVAILABLE",

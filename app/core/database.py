@@ -5,6 +5,16 @@ from typing import Protocol, cast
 from fastapi import Request
 from pydantic import SecretStr
 from sqlalchemy import MetaData
+from sqlalchemy.exc import (
+    DBAPIError,
+    DisconnectionError,
+    InterfaceError,
+    OperationalError,
+    SQLAlchemyError,
+)
+from sqlalchemy.exc import (
+    TimeoutError as SQLAlchemyTimeoutError,
+)
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -34,6 +44,18 @@ class DatabaseSettings(Protocol):
 
     @property
     def database_requires_tls(self) -> bool: ...
+
+
+def is_database_unavailable(exception: SQLAlchemyError) -> bool:
+    return isinstance(
+        exception,
+        (
+            DisconnectionError,
+            InterfaceError,
+            OperationalError,
+            SQLAlchemyTimeoutError,
+        ),
+    ) or (isinstance(exception, DBAPIError) and exception.connection_invalidated)
 
 
 def create_database(

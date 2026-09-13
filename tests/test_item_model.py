@@ -10,6 +10,7 @@ from app.items.models import Item
 
 BASELINE_REVISION = "3159b05b2715"
 CREATE_ITEMS_REVISION = "2a06a50207ce"
+ITEM_VERSION_INDEX_REVISION = "7c9f4d2e6a1b"
 
 NAMING_CONVENTION = {
     "ix": "ix_%(column_0_label)s",
@@ -112,6 +113,7 @@ def test_item_has_filter_indexes() -> None:
     assert ("quality",) in indexed
     assert ("item_type",) in indexed
     assert ("name",) in indexed
+    assert ("introduced_in_version",) in indexed
 
 
 def test_alembic_env_imports_item_model() -> None:
@@ -140,6 +142,16 @@ def test_create_items_revision_creates_and_drops_items() -> None:
     assert 'create_index(op.f("ix_items_item_type")' in source
     assert 'create_index(op.f("ix_items_name")' in source
     assert 'op.drop_table("items")' in source
+
+
+def test_item_version_index_revision_is_reversible() -> None:
+    script = ScriptDirectory.from_config(Config("alembic.ini"))
+    revision = script.get_revision(ITEM_VERSION_INDEX_REVISION)
+    assert revision is not None
+    assert revision.down_revision == "4f7c8e9a1b2d"
+    source = " ".join(Path(revision.path).read_text().split())
+    assert 'op.create_index( op.f("ix_items_introduced_in_version")' in source
+    assert 'op.drop_index( op.f("ix_items_introduced_in_version")' in source
 
 
 def test_timestamps_have_server_default() -> None:

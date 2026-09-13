@@ -8,6 +8,7 @@ from sqlalchemy.engine import Result
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.database import is_database_unavailable
 from app.core.exceptions import AppError
 from app.items.models import Item
 from app.meta.models import DatasetMetadata
@@ -182,7 +183,15 @@ class SqlAlchemyItemRepository:
     async def _execute(self, statement: Select[Any]) -> Result[Any]:
         try:
             return await self._session.execute(statement)
-        except (OSError, TimeoutError, SQLAlchemyError) as exc:
+        except (OSError, TimeoutError) as exc:
+            raise AppError(
+                503,
+                "SERVICE_UNAVAILABLE",
+                "A required service is unavailable",
+            ) from exc
+        except SQLAlchemyError as exc:
+            if not is_database_unavailable(exc):
+                raise
             raise AppError(
                 503,
                 "SERVICE_UNAVAILABLE",

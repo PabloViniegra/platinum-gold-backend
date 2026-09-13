@@ -25,8 +25,8 @@ los nuevos 422 y 429 definidos en `tasks/spec-api-hardening.md`.
 
 - [ ] Task 1: Añadir límites a filtros, `offset` e `item_id` con tests HTTP.
 - [ ] Task 2: Señalizar no-op con `None` y corregir la invalidación.
-- [ ] Task 3: Añadir el índice reversible de `introduced_in_version`.
-- [ ] Task 4: Separar errores DB operativos de errores SQLAlchemy no operativos.
+- [x] Task 3: Añadir el índice reversible de `introduced_in_version`.
+- [x] Task 4: Separar errores DB operativos de errores SQLAlchemy no operativos.
 
 ### Checkpoint: Safety
 
