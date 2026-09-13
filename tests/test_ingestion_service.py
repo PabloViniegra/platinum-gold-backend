@@ -177,7 +177,7 @@ async def test_ingestion_service_skips_an_older_snapshot() -> None:
 
     result = await service.ingest(older_snapshot)
 
-    assert result == existing_sync
+    assert result is None
     assert transaction.committed is True
     assert repository.items == list(build_snapshot().items)
     assert repository.metadata == ("newer-dataset", "repentance", existing_sync)

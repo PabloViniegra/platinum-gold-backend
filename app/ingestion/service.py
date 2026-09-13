@@ -28,14 +28,14 @@ class IngestionService:
         self._repository_factory = repository_factory
         self._clock = clock
 
-    async def ingest(self, snapshot: ItemSnapshot) -> datetime:
+    async def ingest(self, snapshot: ItemSnapshot) -> datetime | None:
         last_sync = self._clock()
         async with self._session_factory.begin() as session:
             repository = self._repository_factory(session)
             await repository.acquire_lock()
             current_last_sync = await repository.get_last_sync()
             if current_last_sync is not None and last_sync <= current_last_sync:
-                return current_last_sync
+                return None
             await repository.upsert_items(snapshot.items)
             await repository.upsert_metadata(
                 dataset_version=snapshot.dataset_version,

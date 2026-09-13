@@ -84,7 +84,9 @@ async def run_ingestion(input_path: Path) -> None:
         redis = create_redis(settings)
         stack.push_async_callback(redis.aclose)
         cache = RedisItemCache(cast(RedisCacheClient, redis))
-        await IngestionService(session_factory).ingest(snapshot)
+        published_at = await IngestionService(session_factory).ingest(snapshot)
+        if published_at is None:
+            return
         try:
             await cache.invalidate()
         except (OSError, TimeoutError, RedisError, ValueError) as exc:

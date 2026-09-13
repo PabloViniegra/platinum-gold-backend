@@ -1,4 +1,5 @@
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 
 import asyncpg  # type: ignore[reportMissingTypeStubs]
@@ -95,9 +96,10 @@ def test_cli_ingests_snapshot_and_disposes_database_engine(
         def __init__(self, session_factory: object) -> None:
             captured["session_factory"] = session_factory
 
-        async def ingest(self, snapshot: ItemSnapshot) -> None:
+        async def ingest(self, snapshot: ItemSnapshot) -> datetime:
             captured["snapshot"] = snapshot
             events.append("committed")
+            return datetime(2026, 8, 26, 10, 30, tzinfo=UTC)
 
     def fake_create_database(_settings: object) -> tuple[FakeEngine, str]:
         return engine, "session-factory"
@@ -117,6 +119,38 @@ def test_cli_ingests_snapshot_and_disposes_database_engine(
     snapshot = captured["snapshot"]
     assert isinstance(snapshot, ItemSnapshot)
     assert snapshot.items[0].game_id == 118
+
+
+def test_cli_does_not_invalidate_cache_for_noop_ingestion(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    path = snapshot_path(tmp_path)
+    engine = FakeEngine()
+    events: list[str] = []
+    redis = FakeRedis(events=events)
+
+    class FakeService:
+        def __init__(self, _session_factory: object) -> None:
+            pass
+
+        async def ingest(self, _snapshot: ItemSnapshot) -> None:
+            events.append("noop")
+
+    def fake_create_database(_settings: object) -> tuple[FakeEngine, str]:
+        return engine, "session-factory"
+
+    monkeypatch.setattr(ingest_module, "IngestionSettings", lambda: "settings")
+    monkeypatch.setattr(ingest_module, "create_database", fake_create_database)
+    monkeypatch.setattr(ingest_module, "IngestionService", FakeService)
+    patch_redis(monkeypatch, redis)
+
+    result = ingest_module.main(["--input", str(path)])
+
+    assert result == 0
+    assert events == ["noop"]
+    assert engine.disposed is True
+    assert redis.closed is True
 
 
 def test_cli_rejects_invalid_snapshot_before_creating_database(
@@ -338,8 +372,9 @@ def test_cli_reports_post_commit_invalidation_failure_without_secrets(
         def __init__(self, _session_factory: object) -> None:
             pass
 
-        async def ingest(self, _snapshot: ItemSnapshot) -> None:
+        async def ingest(self, _snapshot: ItemSnapshot) -> datetime:
             events.append("committed")
+            return datetime(2026, 8, 26, 10, 30, tzinfo=UTC)
 
     monkeypatch.setattr(ingest_module, "IngestionSettings", lambda: "settings")
 
@@ -380,8 +415,8 @@ def test_cli_can_retry_post_commit_invalidation(
         def __init__(self, _session_factory: object) -> None:
             pass
 
-        async def ingest(self, _snapshot: ItemSnapshot) -> None:
-            pass
+        async def ingest(self, _snapshot: ItemSnapshot) -> datetime:
+            return datetime(2026, 8, 26, 10, 30, tzinfo=UTC)
 
     def fake_create_database(_settings: object) -> tuple[FakeEngine, str]:
         engine = FakeEngine()

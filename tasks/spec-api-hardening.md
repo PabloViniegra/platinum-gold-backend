@@ -29,8 +29,8 @@ base de datos de un error de programación.
 - Solo errores de conexión, timeout o desconexión de SQLAlchemy se convierten en
   `503 SERVICE_UNAVAILABLE`; errores de consulta/programación se propagan al
   handler genérico `500 INTERNAL_ERROR`.
-- Una ingesta que detecta un snapshot antiguo devuelve un resultado `published`
-  falso y no incrementa la generación de Redis.
+- Una ingesta que detecta un snapshot antiguo devuelve `None` y no incrementa la
+  generación de Redis; una ingesta publicada devuelve su timestamp.
 - `introduced_in_version` recibe un índice mediante una migración Alembic
   reversible.
 
@@ -89,8 +89,8 @@ keys en claro.
 - Tests HTTP verifican los headers de cuota en respuestas 200 y 429, el envelope
   de error y que las rutas sin API key siguen respondiendo 401.
 - Tests HTTP verifican límites de strings, `offset` y `item_id` positivo.
-- Tests del servicio y CLI verifican que un no-op no invalida Redis y que una
-  ingesta real sí lo hace.
+- Tests del servicio y CLI verifican que un no-op devuelve `None`, no invalida
+  Redis y que una ingesta real sí lo hace.
 - Tests de repository verifican que errores de disponibilidad producen 503 y un
   `SQLAlchemyError` no operativo no se convierte en 503.
 - La migración se valida en la suite de integración PostgreSQL opt-in.
@@ -128,7 +128,7 @@ keys en claro.
 - Las primeras 100 solicitudes autenticadas de una ventana pasan y la 101
   responde 429 con `Retry-After` y headers `X-RateLimit-*`.
 - Un fallo de Redis en el rate limiter no bloquea una solicitud válida.
-- Un no-op de ingesta no cambia la generación Redis.
+- Un no-op de ingesta devuelve `None` y no cambia la generación Redis.
 - El filtro por versión tiene un índice gestionado por Alembic.
 - Solo errores DB operativos responden 503; errores SQLAlchemy no operativos
   llegan a 500 genérico.
