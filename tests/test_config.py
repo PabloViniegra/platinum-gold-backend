@@ -491,6 +491,7 @@ def test_production_requires_tls_for_remote_services(
         Settings.model_validate(
             {
                 "environment": "production",
+                "clerk_secret_key": "clerk-secret",
                 "database_url": database_url,
                 "redis_url": redis_url,
             }
@@ -501,6 +502,7 @@ def test_production_enables_driver_tls_for_remote_database() -> None:
     settings = Settings.model_validate(
         {
             "environment": "production",
+            "clerk_secret_key": "clerk-secret",
             "database_url": (
                 "postgresql+asyncpg://user:password@database.example/isaac_api"
             ),
@@ -545,6 +547,7 @@ def test_production_remote_redis_requires_password() -> None:
         Settings.model_validate(
             {
                 "environment": "production",
+                "clerk_secret_key": "clerk-secret",
                 "database_url": (
                     "postgresql+asyncpg://user:password@database.example/isaac_api"
                 ),
@@ -564,6 +567,7 @@ def test_production_accepts_unencrypted_loopback_redis(redis_url: str) -> None:
     settings = Settings.model_validate(
         {
             "environment": "production",
+            "clerk_secret_key": "clerk-secret",
             "database_url": (
                 "postgresql+asyncpg://user:password@database.example/isaac_api"
             ),

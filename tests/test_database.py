@@ -11,6 +11,7 @@ def test_remote_production_database_uses_verified_tls() -> None:
     settings = Settings.model_validate(
         {
             "environment": "production",
+            "clerk_secret_key": "clerk-secret",
             "database_url": (
                 "postgresql+asyncpg://user:password@database.example/isaac_api"
             ),
