@@ -29,3 +29,4 @@ opencode.json
 docs/api-frontend-guide.md
 graphify-out/
 scripts/admin/create-api-key.sh
+scripts/admin/README.md
