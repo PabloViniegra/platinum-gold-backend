@@ -28,3 +28,4 @@ opencode.json
 .env*.local
 docs/api-frontend-guide.md
 graphify-out/
+scripts/admin/create-api-key.sh
