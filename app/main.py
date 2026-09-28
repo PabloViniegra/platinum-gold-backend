@@ -36,7 +36,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 list_ttl_seconds=runtime_settings.cache_list_ttl_seconds,
                 meta_ttl_seconds=runtime_settings.cache_meta_ttl_seconds,
             )
-            rate_limiter = ApiKeyRateLimiter(cast(RateLimitRedis, redis))
+            rate_limiter = ApiKeyRateLimiter(
+                cast(RateLimitRedis, redis),
+                fail_open=runtime_settings.environment != "production",
+            )
             secret = (
                 runtime_settings.clerk_secret_key.get_secret_value()
                 if runtime_settings.clerk_secret_key is not None

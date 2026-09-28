@@ -24,6 +24,10 @@ RATE_LIMIT_FAILURES = (OSError, TimeoutError, RedisError)
 rate_limit_logger = logging.getLogger("app.rate_limit")
 
 
+class RateLimitUnavailableError(Exception):
+    pass
+
+
 class RateLimitRedis(Protocol):
     def eval(
         self,
@@ -63,9 +67,11 @@ class ApiKeyRateLimiter:
         redis: RateLimitRedis,
         *,
         clock: Callable[[], float] = time.time,
+        fail_open: bool = True,
     ) -> None:
         self._redis = redis
         self._clock = clock
+        self._fail_open = fail_open
 
     async def check(self, api_key: str) -> RateLimitDecision | None:
         now = int(self._clock())
@@ -87,6 +93,8 @@ class ApiKeyRateLimiter:
                     "exception_type": type(exception).__name__,
                 },
             )
+            if not self._fail_open:
+                raise RateLimitUnavailableError from exception
             return None
 
         reset_at = (window + 1) * RATE_LIMIT_WINDOW_SECONDS
@@ -124,7 +132,14 @@ async def enforce_rate_limit(
 ) -> None:
     if not api_key:
         return
-    decision = await limiter.check(api_key)
+    try:
+        decision = await limiter.check(api_key)
+    except RateLimitUnavailableError:
+        raise AppError(
+            503,
+            "SERVICE_UNAVAILABLE",
+            "A required service is unavailable",
+        ) from None
     if decision is None:
         return
     headers = decision.headers

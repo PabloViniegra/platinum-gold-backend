@@ -295,6 +295,15 @@ class Settings(PostgresSettings):
         return validate_redis_url(value)
 
     @model_validator(mode="after")
+    def require_production_clerk_secret(self) -> "Settings":
+        if self.environment == "production" and (
+            self.clerk_secret_key is None
+            or not self.clerk_secret_key.get_secret_value().strip()
+        ):
+            raise ValueError("Production CLERK_SECRET_KEY must be set")
+        return self
+
+    @model_validator(mode="after")
     def require_production_redis_tls(self) -> "Settings":
         validate_production_redis(self.environment, self.redis_url)
         return self

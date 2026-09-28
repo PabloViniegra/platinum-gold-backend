@@ -1,6 +1,7 @@
+import hashlib
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Path, Request
+from fastapi import APIRouter, Depends, Path, Request, Response
 
 from app.auth.dependencies import require_scopes
 from app.auth.rate_limit import enforce_rate_limit
@@ -21,8 +22,8 @@ router = APIRouter(
     prefix="/v1/items",
     tags=["items"],
     dependencies=[
-        Depends(require_scopes("api:access")),
         Depends(enforce_rate_limit),
+        Depends(require_scopes("api:access")),
     ],
 )
 
@@ -30,8 +31,8 @@ meta_router = APIRouter(
     prefix="/v1",
     tags=["meta"],
     dependencies=[
-        Depends(require_scopes("api:access")),
         Depends(enforce_rate_limit),
+        Depends(require_scopes("api:access")),
     ],
 )
 
@@ -71,6 +72,24 @@ ITEM_RESPONSES = {
     **LIST_RESPONSES,
     404: {"model": ErrorResponse},
 }
+ITEM_CACHE_HEADERS = {
+    "ETag": {
+        "description": "Weak validator for the item representation",
+        "schema": {"type": "string"},
+    },
+    "Cache-Control": {
+        "description": "Allow private storage and require revalidation",
+        "schema": {"type": "string"},
+    },
+}
+ITEM_BY_ID_RESPONSES = {
+    **ITEM_RESPONSES,
+    200: {"headers": {**RATE_LIMIT_SUCCESS_HEADERS, **ITEM_CACHE_HEADERS}},
+    304: {
+        "description": "The item representation has not changed",
+        "headers": {**RATE_LIMIT_SUCCESS_HEADERS, **ITEM_CACHE_HEADERS},
+    },
+}
 
 
 async def get_item_service(
@@ -96,12 +115,26 @@ async def get_random_item(
     return await service.get_random(params)
 
 
-@router.get("/{item_id}", response_model=ItemResponse, responses=ITEM_RESPONSES)
+@router.get(
+    "/{item_id}",
+    response_model=ItemResponse,
+    responses=ITEM_BY_ID_RESPONSES,
+)
 async def get_item(
     item_id: Annotated[int, Path(gt=0)],
+    request: Request,
+    response: Response,
     service: Annotated[ItemService, Depends(get_item_service)],
-) -> ItemResponse:
-    return await service.get_by_game_id(item_id)
+) -> ItemResponse | Response:
+    item = await service.get_by_game_id(item_id)
+    etag = item_etag(item)
+    response.headers["ETag"] = etag
+    response.headers["Cache-Control"] = "private, no-cache"
+    if if_none_match_matches(request.headers.get("if-none-match"), etag):
+        headers = dict(response.headers)
+        headers.pop("content-length", None)
+        return Response(status_code=304, headers=headers)
+    return item
 
 
 @meta_router.get(
@@ -114,3 +147,19 @@ async def get_meta(
     service: Annotated[ItemService, Depends(get_item_service)],
 ) -> MetaResponse:
     return await service.get_meta(request.app.version)
+
+
+def item_etag(item: ItemResponse) -> str:
+    representation = item.model_dump_json(by_alias=True).encode("utf-8")
+    digest = hashlib.sha256(representation).hexdigest()
+    return f'W/"{digest}"'
+
+
+def if_none_match_matches(header_value: str | None, etag: str) -> bool:
+    if header_value is None:
+        return False
+    opaque_tag = etag.removeprefix("W/")
+    return any(
+        candidate.strip() == "*" or candidate.strip().removeprefix("W/") == opaque_tag
+        for candidate in header_value.split(",")
+    )

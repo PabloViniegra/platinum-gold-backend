@@ -1,7 +1,7 @@
 import pytest
 from redis.exceptions import ConnectionError as RedisConnectionError
 
-from app.auth.rate_limit import ApiKeyRateLimiter
+from app.auth.rate_limit import ApiKeyRateLimiter, RateLimitUnavailableError
 
 
 class FakeRedis:
@@ -67,3 +67,15 @@ async def test_rate_limiter_fails_open_when_redis_is_unavailable() -> None:
     decision = await limiter.check("ak_valid")
 
     assert decision is None
+
+
+@pytest.mark.asyncio
+async def test_rate_limiter_fails_closed_when_configured() -> None:
+    limiter = ApiKeyRateLimiter(
+        FailingRedis(),
+        clock=lambda: 1_000,
+        fail_open=False,
+    )
+
+    with pytest.raises(RateLimitUnavailableError):
+        await limiter.check("ak_valid")

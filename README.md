@@ -140,17 +140,24 @@ The snapshot contract and update policy are documented in
 
 Authenticated routes expect a Clerk-issued API key in the `X-API-Key` header.
 The verifier is bound at startup and fails closed when `CLERK_SECRET_KEY` is
-absent.
+absent. Production settings require a non-empty secret; development and test
+settings may omit it, but protected requests still fail closed.
 
 Every response includes an `X-Request-ID` header. A valid client-provided
 request ID is preserved; otherwise the API generates a UUID.
 
 Authenticated data routes also include `X-RateLimit-Limit`,
 `X-RateLimit-Remaining`, and `X-RateLimit-Reset` headers. The fixed-window limit
-is 100 requests per API key every 60 seconds. When the limit is exceeded, the API
-returns `429` with `Retry-After` and the standard error envelope. If Redis is
-temporarily unavailable for rate limiting, the request proceeds without quota
-headers and the event is logged; authentication remains fail-closed.
+is 100 requests per supplied API key every 60 seconds and runs before Clerk
+verification. Requests without a key do not consume quota. When the limit is
+exceeded, the API returns `429` with `Retry-After` and the standard error
+envelope. If Redis is temporarily unavailable, production returns
+`503 SERVICE_UNAVAILABLE`; development and test proceed without quota headers
+and log the failure. Authentication remains fail-closed in every environment.
+
+`GET /v1/items/{item_id}` returns a weak `ETag` and
+`Cache-Control: private, no-cache`. A matching `If-None-Match` returns `304 Not
+Modified` with an empty body. Other routes do not currently use HTTP validators.
 
 ## Health Checks
 
@@ -225,7 +232,7 @@ tables automatically at startup.
 | `CACHE_ITEM_TTL_SECONDS` | No | Item cache TTL, defaults to `86400` |
 | `CACHE_LIST_TTL_SECONDS` | No | List cache TTL, defaults to `900` |
 | `CACHE_META_TTL_SECONDS` | No | Metadata cache TTL, defaults to `86400` |
-| `CLERK_SECRET_KEY` | No | Clerk Backend secret for protected routes. Missing values fail closed. |
+| `CLERK_SECRET_KEY` | Production | Clerk Backend secret for protected routes. Development/test may omit it; missing values fail closed at request time. |
 | `ENVIRONMENT` | No | `development`, `test`, or `production` |
 | `LOG_LEVEL` | No | Python log level, defaults to `INFO` |
 

@@ -20,6 +20,47 @@ def test_settings_accept_valid_runtime_configuration() -> None:
     assert settings.log_level == "INFO"
 
 
+@pytest.mark.parametrize("clerk_secret_key", [None, "", "   "])
+def test_production_settings_require_nonempty_clerk_secret(
+    clerk_secret_key: str | None,
+) -> None:
+    with pytest.raises(ValidationError):
+        Settings.model_validate(
+            {
+                "environment": "production",
+                "database_url": "postgresql+asyncpg://localhost/isaac_api",
+                "redis_url": "redis://localhost:6379/0",
+                "clerk_secret_key": clerk_secret_key,
+            }
+        )
+
+
+def test_production_settings_accept_clerk_secret() -> None:
+    settings = Settings.model_validate(
+        {
+            "environment": "production",
+            "database_url": "postgresql+asyncpg://localhost/isaac_api",
+            "redis_url": "redis://localhost:6379/0",
+            "clerk_secret_key": "clerk-secret",
+        }
+    )
+
+    assert settings.clerk_secret_key is not None
+
+
+def test_test_environment_does_not_require_clerk_secret() -> None:
+    settings = Settings.model_validate(
+        {
+            "environment": "test",
+            "database_url": "postgresql+asyncpg://localhost/isaac_api",
+            "redis_url": "redis://localhost:6379/0",
+            "clerk_secret_key": None,
+        }
+    )
+
+    assert settings.clerk_secret_key is None
+
+
 def test_settings_accept_safe_asyncpg_query_options() -> None:
     settings = Settings.model_validate(
         {

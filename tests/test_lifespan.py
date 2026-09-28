@@ -1,10 +1,14 @@
 from collections.abc import Callable
+from contextlib import AsyncExitStack
 from typing import cast
 
 import pytest
 from redis.asyncio import Redis
+from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
+from app.auth.clerk import UnavailableApiKeyVerifier
+from app.auth.rate_limit import ApiKeyRateLimiter, RateLimitUnavailableError
 from app.core.config import Settings
 from app.items.cache import RedisItemCache
 from app.main import create_app
@@ -28,6 +32,14 @@ class FakeRedis:
         if self.close_error:
             raise self.close_error
 
+    async def eval(
+        self,
+        _script: str,
+        _number_of_keys: int,
+        *_keys_and_args: str,
+    ) -> int:
+        raise RedisConnectionError("redis unavailable")
+
 
 def build_database_factory(
     engine: FakeEngine,
@@ -50,6 +62,14 @@ def build_redis_factory(redis: FakeRedis) -> Callable[[Settings], Redis]:
 
 def fail_redis_creation(_settings: Settings) -> Redis:
     raise RuntimeError("redis creation failed")
+
+
+async def bind_unavailable_verifier(
+    _stack: AsyncExitStack,
+    _secret: str | None,
+    _timeout_ms: int,
+) -> UnavailableApiKeyVerifier:
+    return UnavailableApiKeyVerifier()
 
 
 @pytest.mark.asyncio
@@ -79,9 +99,40 @@ async def test_lifespan_creates_and_closes_runtime_resources(
         assert app.state.redis is redis
         assert isinstance(app.state.item_cache, RedisItemCache)
         assert app.version == "9.8.7"
+        limiter = cast(ApiKeyRateLimiter, app.state.rate_limiter)
+        assert await limiter.check("ak_valid") is None
 
     assert engine.disposed is True
     assert redis.closed is True
+
+
+@pytest.mark.asyncio
+async def test_lifespan_fails_closed_on_rate_limit_redis_failure_in_production(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    engine = FakeEngine()
+    redis = FakeRedis()
+    session_factory = cast(async_sessionmaker[AsyncSession], object())
+    settings = Settings.model_validate(
+        {
+            "environment": "production",
+            "database_url": "postgresql+asyncpg://localhost/isaac_api",
+            "redis_url": "redis://localhost:6379/0",
+            "clerk_secret_key": "clerk-secret",
+        }
+    )
+    monkeypatch.setattr(
+        "app.main.create_database",
+        build_database_factory(engine, session_factory),
+    )
+    monkeypatch.setattr("app.main.create_redis", build_redis_factory(redis))
+    monkeypatch.setattr("app.main.bind_api_key_verifier", bind_unavailable_verifier)
+    app = create_app(settings)
+
+    async with app.router.lifespan_context(app):
+        limiter = cast(ApiKeyRateLimiter, app.state.rate_limiter)
+        with pytest.raises(RateLimitUnavailableError):
+            await limiter.check("ak_valid")
 
 
 @pytest.mark.asyncio
