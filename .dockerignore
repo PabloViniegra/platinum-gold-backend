@@ -4,6 +4,7 @@
 !scripts/
 scripts/**
 !scripts/__init__.py
+!scripts/api_runtime.py
 !scripts/ingest.py
 !scripts/aws_runtime.py
 !alembic/
