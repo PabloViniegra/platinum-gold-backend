@@ -96,6 +96,38 @@ def test_snapshot_rejects_invalid_item_fields(field: str, value: object) -> None
         ItemSnapshot.model_validate(payload)
 
 
+def test_snapshot_accepts_optional_sprite() -> None:
+    payload = valid_payload()
+    items = cast(list[dict[str, Any]], payload["items"])
+    items[0]["sprite"] = {"x": 0, "y": 50, "width": 50, "height": 50}
+
+    snapshot = ItemSnapshot.model_validate(payload)
+
+    sprite = snapshot.items[0].sprite
+    assert sprite is not None
+    assert (sprite.x, sprite.y, sprite.width, sprite.height) == (0, 50, 50, 50)
+    assert ItemSnapshot.model_validate(valid_payload()).items[0].sprite is None
+
+
+@pytest.mark.parametrize(
+    "sprite",
+    [
+        {"x": 0, "y": 0, "width": 50},
+        {"x": -1, "y": 0, "width": 50, "height": 50},
+        {"x": 0, "y": 0, "width": 0, "height": 50},
+        {"x": "0", "y": 0, "width": 50, "height": 50},
+        {"x": 0, "y": 0, "width": 50, "height": 50, "scale": 2},
+    ],
+)
+def test_snapshot_rejects_invalid_sprite(sprite: dict[str, object]) -> None:
+    payload = valid_payload()
+    items = cast(list[dict[str, Any]], payload["items"])
+    items[0]["sprite"] = sprite
+
+    with pytest.raises(ValidationError):
+        ItemSnapshot.model_validate(payload)
+
+
 def test_snapshot_rejects_duplicate_game_ids() -> None:
     payload = valid_payload()
     items = cast(list[dict[str, Any]], payload["items"])

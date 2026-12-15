@@ -45,6 +45,10 @@ def test_item_columns_match_schema_contract() -> None:
         "item_type",
         "recharge_time",
         "image_url",
+        "sprite_x",
+        "sprite_y",
+        "sprite_width",
+        "sprite_height",
         "introduced_in_version",
         "created_at",
         "updated_at",
@@ -79,6 +83,10 @@ def test_item_nullability_matches_schema_contract() -> None:
         "quality",
         "item_type",
         "recharge_time",
+        "sprite_x",
+        "sprite_y",
+        "sprite_width",
+        "sprite_height",
         "introduced_in_version",
     }
     for name in required:

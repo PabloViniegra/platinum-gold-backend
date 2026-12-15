@@ -21,6 +21,14 @@ SORT_COLUMNS = {
 
 
 @dataclass(frozen=True)
+class SpriteRecord:
+    x: int
+    y: int
+    width: int
+    height: int
+
+
+@dataclass(frozen=True)
 class ItemRecord:
     game_id: int
     name: str
@@ -30,6 +38,7 @@ class ItemRecord:
     recharge_time: str | None
     image_url: str
     introduced_in_version: str | None
+    sprite: SpriteRecord | None = None
 
 
 @dataclass(frozen=True)
@@ -236,4 +245,21 @@ def to_record(item: Item) -> ItemRecord:
         recharge_time=item.recharge_time,
         image_url=item.image_url,
         introduced_in_version=item.introduced_in_version,
+        sprite=to_sprite_record(item),
+    )
+
+
+def to_sprite_record(item: Item) -> SpriteRecord | None:
+    if (
+        item.sprite_x is None
+        or item.sprite_y is None
+        or item.sprite_width is None
+        or item.sprite_height is None
+    ):
+        return None
+    return SpriteRecord(
+        x=item.sprite_x,
+        y=item.sprite_y,
+        width=item.sprite_width,
+        height=item.sprite_height,
     )

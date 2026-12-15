@@ -66,6 +66,10 @@ class SqlAlchemyIngestionRepository:
                         "item_type": item.item_type,
                         "recharge_time": item.recharge_time,
                         "image_url": item.image_url,
+                        "sprite_x": item.sprite and item.sprite.x,
+                        "sprite_y": item.sprite and item.sprite.y,
+                        "sprite_width": item.sprite and item.sprite.width,
+                        "sprite_height": item.sprite and item.sprite.height,
                         "introduced_in_version": item.introduced_in_version,
                     }
                     for item in items[start : start + ITEM_BATCH_SIZE]
@@ -80,6 +84,10 @@ class SqlAlchemyIngestionRepository:
                     "item_type": statement.excluded.item_type,
                     "recharge_time": statement.excluded.recharge_time,
                     "image_url": statement.excluded.image_url,
+                    "sprite_x": statement.excluded.sprite_x,
+                    "sprite_y": statement.excluded.sprite_y,
+                    "sprite_width": statement.excluded.sprite_width,
+                    "sprite_height": statement.excluded.sprite_height,
                     "introduced_in_version": statement.excluded.introduced_in_version,
                     "updated_at": func.now(),
                 },

@@ -50,6 +50,7 @@ ITEM_IMPORT_FIELDS = frozenset(
         "type",
         "rechargeTime",
         "imageUrl",
+        "sprite",
         "introducedInVersion",
     }
 )
@@ -79,6 +80,15 @@ def reject_unknown_fields(
     return cast(object, value)
 
 
+class SpriteImport(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    x: StrictInt = Field(ge=0, le=MAX_GAME_ID)
+    y: StrictInt = Field(ge=0, le=MAX_GAME_ID)
+    width: StrictInt = Field(gt=0, le=MAX_GAME_ID)
+    height: StrictInt = Field(gt=0, le=MAX_GAME_ID)
+
+
 class ItemImport(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -96,6 +106,7 @@ class ItemImport(BaseModel):
         alias="rechargeTime",
     )
     image_url: NonEmptyString = Field(alias="imageUrl")
+    sprite: SpriteImport | None = None
     introduced_in_version: NonEmptyString | None = Field(
         default=None,
         alias="introducedInVersion",

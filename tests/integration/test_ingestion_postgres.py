@@ -141,6 +141,10 @@ async def capture_item_state(
         "item_type": item.item_type,
         "recharge_time": item.recharge_time,
         "image_url": item.image_url,
+        "sprite_x": item.sprite_x,
+        "sprite_y": item.sprite_y,
+        "sprite_width": item.sprite_width,
+        "sprite_height": item.sprite_height,
         "introduced_in_version": item.introduced_in_version,
         "created_at": item.created_at,
         "updated_at": item.updated_at,
@@ -203,7 +207,8 @@ async def test_repository_upserts_items_and_dataset_metadata(
     initial_created_at = initial.created_at
 
     second_snapshot = snapshot(
-        item_payload(118, "Brimstone Updated", quality=3, item_type="active"),
+        item_payload(118, "Brimstone Updated", quality=3, item_type="active")
+        | {"sprite": {"x": 100, "y": 0, "width": 50, "height": 50}},
     )
     second_sync = datetime(2026, 8, 26, 11, 30, tzinfo=UTC)
 
@@ -228,6 +233,12 @@ async def test_repository_upserts_items_and_dataset_metadata(
     assert updated.name == "Brimstone Updated"
     assert updated.quality == 3
     assert updated.item_type == "active"
+    assert (
+        updated.sprite_x,
+        updated.sprite_y,
+        updated.sprite_width,
+        updated.sprite_height,
+    ) == (100, 0, 50, 50)
     assert len(rows) == 2
     assert metadata is not None
     assert metadata.id == 1

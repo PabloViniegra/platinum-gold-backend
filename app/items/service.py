@@ -1,3 +1,5 @@
+from dataclasses import asdict
+
 from app.core.exceptions import AppError
 from app.items.repository import ItemRecord, ItemRepository
 from app.items.schemas import (
@@ -6,6 +8,7 @@ from app.items.schemas import (
     ItemListResponse,
     ItemResponse,
     MetaResponse,
+    SpriteResponse,
 )
 
 
@@ -79,5 +82,6 @@ def to_item_response(item: ItemRecord) -> ItemResponse:
         type=item.item_type,
         recharge_time=item.recharge_time,
         image_url=item.image_url,
+        sprite=None if item.sprite is None else SpriteResponse(**asdict(item.sprite)),
         introduced_in_version=item.introduced_in_version,
     )

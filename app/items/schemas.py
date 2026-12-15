@@ -10,6 +10,13 @@ MAX_VERSION_LENGTH = 64
 MAX_OFFSET = 10_000
 
 
+class SpriteResponse(BaseModel):
+    x: int
+    y: int
+    width: int
+    height: int
+
+
 class ItemResponse(BaseModel):
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
 
@@ -20,6 +27,7 @@ class ItemResponse(BaseModel):
     type: str | None
     recharge_time: str | None
     image_url: str
+    sprite: SpriteResponse | None
     introduced_in_version: str | None
 
 

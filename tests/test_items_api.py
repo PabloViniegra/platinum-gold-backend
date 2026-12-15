@@ -13,7 +13,12 @@ from app.auth.rate_limit import (
 )
 from app.core.config import Settings
 from app.items.dependencies import get_item_repository
-from app.items.repository import CatalogMetaRecord, DatasetMetadataRecord, ItemRecord
+from app.items.repository import (
+    CatalogMetaRecord,
+    DatasetMetadataRecord,
+    ItemRecord,
+    SpriteRecord,
+)
 from app.main import create_app
 
 
@@ -153,8 +158,9 @@ BRIMSTONE = ItemRecord(
     quality=4,
     item_type="passive",
     recharge_time=None,
-    image_url="https://example.com/118.png",
+    image_url="https://example.com/items.png",
     introduced_in_version="rebirth",
+    sprite=SpriteRecord(x=100, y=0, width=50, height=50),
 )
 
 BRIMSTONE_JSON = {
@@ -164,7 +170,8 @@ BRIMSTONE_JSON = {
     "quality": 4,
     "type": "passive",
     "rechargeTime": None,
-    "imageUrl": "https://example.com/118.png",
+    "imageUrl": "https://example.com/items.png",
+    "sprite": {"x": 100, "y": 0, "width": 50, "height": 50},
     "introducedInVersion": "rebirth",
 }
 
