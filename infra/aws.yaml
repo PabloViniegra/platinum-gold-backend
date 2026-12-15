@@ -105,7 +105,7 @@ Resources:
       EngineVersion: '17'
       EngineLifecycleSupport: open-source-rds-extended-support-disabled
       DBInstanceClass: db.t4g.micro
-      DBName: catalog
+      DBName: platinumgold
       MasterUsername: catalog_owner
       MasterUserPassword: !Sub '{{resolve:ssm-secure:/${AWS::StackName}/MASTER_PASSWORD}}'
       StorageType: gp3

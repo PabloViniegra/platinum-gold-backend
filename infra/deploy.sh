@@ -131,12 +131,12 @@ create_url() {
     if exists "$name"; then
         local current
         current=$(secret "$name")
-        [[ $current == "postgresql+asyncpg://$user:"*"@$host:5432/catalog" ]] || {
+        [[ $current == "postgresql+asyncpg://$user:"*"@$host:5432/platinumgold" ]] || {
             echo "Unexpected database target for $name" >&2
             exit 1
         }
     else
-        create_secret "$name" "postgresql+asyncpg://$user:$password@$host:5432/catalog"
+        create_secret "$name" "postgresql+asyncpg://$user:$password@$host:5432/platinumgold"
     fi
 }
 create_url INGEST_DATABASE_URL catalog_owner "$master"
