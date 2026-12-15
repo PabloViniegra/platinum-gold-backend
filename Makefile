@@ -11,14 +11,14 @@ help: ## Muestra los comandos disponibles
 setup: ## Instala dependencias bloqueadas
 	uv sync --all-groups --locked
 
-up: ## Inicia PostgreSQL y Redis locales
-	docker compose up -d --wait postgres redis
+up: ## Inicia PostgreSQL locales
+	docker compose up -d --wait postgres
 
 down: ## Detiene los servicios locales
 	docker compose down
 
 logs: ## Muestra logs de los servicios locales
-	docker compose logs -f postgres redis
+	docker compose logs -f postgres
 
 migrate: ## Aplica las migraciones pendientes
 	@if [[ ! -f .env ]]; then echo "Crea .env desde .env.example antes de migrar."; exit 1; fi
@@ -41,8 +41,8 @@ test: ## Ejecuta la suite de tests
 integration: ## Ejecuta tests de integracion contra TEST_DATABASE_URL
 	@if [[ -z "$${TEST_DATABASE_URL:-}" ]]; then echo "Define TEST_DATABASE_URL antes de ejecutar la integracion."; exit 1; fi
 	TEST_DATABASE_URL="$${TEST_DATABASE_URL}" uv run python scripts/validate_test_database.py
-	docker compose up -d --wait postgres redis
-	DATABASE_URL="$${TEST_DATABASE_URL}" REDIS_URL=redis://localhost:6379/0 uv run alembic upgrade head
+	docker compose up -d --wait postgres
+	DATABASE_URL="$${TEST_DATABASE_URL}" uv run alembic upgrade head
 	TEST_DATABASE_URL="$${TEST_DATABASE_URL}" uv run pytest -o addopts="" -m integration
 
 lint: ## Ejecuta lint

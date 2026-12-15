@@ -1,0 +1,6 @@
+- [x] Configuración, salud e ingesta sin Redis
+- [x] API, caché y límites
+- [x] Imágenes y arranque Lambda
+- [x] CloudFormation y guía operativa
+- [x] Validación local
+- [ ] Despliegue y verificación remota con datos reales

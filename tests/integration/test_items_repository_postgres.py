@@ -39,7 +39,6 @@ async def database_session() -> AsyncIterator[AsyncSession]:
     settings = Settings.model_validate(
         {
             "database_url": database_url,
-            "redis_url": "redis://localhost:6379/0",
             "clerk_secret_key": None,
             "environment": "test",
         }
@@ -257,3 +256,21 @@ async def test_repository_random_returns_matching_item(
     assert no_match is None
     assert result is not None
     assert result.game_id == 118
+
+
+async def test_rate_counter_windows(database_session: AsyncSession) -> None:
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    from app.auth.rate_limit import PostgresCounter
+
+    counter = PostgresCounter(
+        async_sessionmaker(
+            database_session.bind, join_transaction_mode="create_savepoint"
+        )
+    )
+    assert await counter("hash", 100) == 1
+    assert await counter("hash", 100) == 2
+    assert await counter("other", 100) == 1
+    assert await counter("hash", 101) == 1
+    assert await counter("hash", 102) == 1
+    assert await counter("hash", 100) == 1

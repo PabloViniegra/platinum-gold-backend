@@ -1,7 +1,8 @@
-name: CI
+name: CI and AWS deployment
 
 on:
   pull_request:
+  workflow_dispatch:
   push:
     branches:
       - main
@@ -11,7 +12,7 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   quality:
@@ -70,11 +71,50 @@ jobs:
       - name: Install dependencies
         run: uv sync --all-groups --locked
       - name: Apply migrations
-        run: uv run alembic upgrade head
+        run: |
+          uv run alembic upgrade head
+          uv run alembic check
         env:
           DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/isaac_api_test
-          REDIS_URL: redis://localhost:6379/0
       - name: Run integration tests
         run: uv run pytest -o addopts="" -m integration
         env:
           TEST_DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/isaac_api_test
+
+  deploy:
+    name: Deploy to AWS
+    needs: [quality, integration]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION || 'eu-west-1' }}
+      AWS_ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}
+    steps:
+      - name: Check deployment configuration
+        run: |
+          : "${AWS_ROLE_ARN:?Set the AWS_ROLE_ARN repository variable as described in infra/README.md}"
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v6
+      - name: Authenticate with AWS through OIDC
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ env.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: platinum-gold-${{ github.run_id }}
+      - name: Deploy containers, migrate and check readiness
+        env:
+          AWS_INITIAL_SNAPSHOT_URI: ${{ vars.AWS_INITIAL_SNAPSHOT_URI }}
+          SCHEDULE: ${{ vars.AWS_INGEST_SCHEDULE }}
+        run: bash infra/deploy.sh --ci

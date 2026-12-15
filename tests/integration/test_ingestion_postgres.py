@@ -43,7 +43,6 @@ async def database_session() -> AsyncIterator[AsyncSession]:
     settings = Settings.model_validate(
         {
             "database_url": database_url,
-            "redis_url": "redis://localhost:6379/0",
             "clerk_secret_key": None,
             "environment": "test",
         }
@@ -86,7 +85,6 @@ async def committed_session_factory() -> AsyncIterator[
     settings = Settings.model_validate(
         {
             "database_url": database_url,
-            "redis_url": "redis://localhost:6379/0",
             "clerk_secret_key": None,
             "environment": "test",
         }

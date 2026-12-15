@@ -84,3 +84,8 @@ def load_snapshot(path: Path) -> ItemSnapshot:
         raise SnapshotLoadError("Snapshot contains invalid JSON") from exc
 
     return ItemSnapshot.model_validate(payload)
+
+
+def validate_production_snapshot(snapshot: ItemSnapshot) -> None:
+    if snapshot.dataset_version.casefold() == "example":
+        raise SnapshotLoadError("Provide the real catalog instead of the example")

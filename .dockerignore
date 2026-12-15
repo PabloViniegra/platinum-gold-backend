@@ -1,0 +1,15 @@
+**
+!app/
+!app/**
+!scripts/
+scripts/**
+!scripts/__init__.py
+!scripts/ingest.py
+!scripts/aws_runtime.py
+!alembic/
+!alembic/**
+!alembic.ini
+!pyproject.toml
+!uv.lock
+**/__pycache__
+**/*.pyc

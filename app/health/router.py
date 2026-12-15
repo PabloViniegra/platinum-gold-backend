@@ -21,6 +21,7 @@ REQUEST_ID_HEADERS: dict[str, dict[str, object]] = {
 }
 
 
+@router.head("", response_model=None)
 @router.get(
     "",
     response_model=HealthResponse,
@@ -33,6 +34,7 @@ async def liveness() -> HealthResponse:
     return HealthResponse()
 
 
+@router.head("/ready", response_model=None)
 @router.get(
     "/ready",
     response_model=ReadinessResponse,
@@ -51,7 +53,6 @@ async def readiness(
     result = await checks.run()
     services = ServiceStates(
         database="up" if result.database else "down",
-        redis="up" if result.redis else "down",
     )
     if not result.is_ready:
         unavailable = ReadinessUnavailableResponse(

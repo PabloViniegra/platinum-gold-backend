@@ -8,7 +8,8 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from alembic import context
-from app.core.config import Settings
+from app.auth.models import RateLimit
+from app.core.config import PostgresSettings
 from app.core.database import database_connect_args
 from app.items.models import Item
 from app.meta.models import DatasetMetadata
@@ -18,10 +19,10 @@ config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-settings_factory = cast(Callable[[], Settings], Settings)
+settings_factory = cast(Callable[[], PostgresSettings], PostgresSettings)
 settings = settings_factory()
 database_url = settings.database_url.get_secret_value()
-registered_models = (Item, DatasetMetadata)
+registered_models = (Item, DatasetMetadata, RateLimit)
 target_metadata = registered_models[0].metadata
 
 

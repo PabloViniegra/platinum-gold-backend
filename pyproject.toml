@@ -7,16 +7,17 @@ requires-python = ">=3.13"
 dependencies = [
     "alembic>=1.19.1",
     "asyncpg>=0.31.0",
+    "boto3>=1.45.0",
     "clerk-backend-api>=7.0.0",
     "fastapi>=0.141.1",
     "pydantic-settings>=2.15.0",
-    "redis>=8.1.0",
     "sqlalchemy[asyncio]>=2.0.52",
     "uvicorn[standard]>=0.52.4",
 ]
 
 [dependency-groups]
 dev = [
+    "boto3-stubs-lite[s3,ssm]>=1.44.23",
     "httpx>=0.28.1",
     "pyright>=1.1.411",
     "pytest>=9.1.1",
@@ -43,6 +44,3 @@ target-version = "py313"
 
 [tool.ruff.lint]
 select = ["ASYNC", "B", "E", "F", "I", "UP"]
-
-[tool.vercel]
-entrypoint = "app.main:app"

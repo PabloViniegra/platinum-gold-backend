@@ -1,37 +1,24 @@
 import pytest
-from redis.exceptions import ConnectionError as RedisConnectionError
 
 from app.auth.rate_limit import ApiKeyRateLimiter, RateLimitUnavailableError
 
 
-class FakeRedis:
+class FakeCounter:
     def __init__(self) -> None:
         self.counts: dict[str, int] = {}
 
-    async def eval(
-        self,
-        script: str,
-        number_of_keys: int,
-        *keys_and_args: str,
-    ) -> int:
-        key = keys_and_args[0]
+    async def __call__(self, key: str, window: int) -> int:
         self.counts[key] = self.counts.get(key, 0) + 1
         return self.counts[key]
 
 
-class FailingRedis:
-    async def eval(
-        self,
-        script: str,
-        number_of_keys: int,
-        *keys_and_args: str,
-    ) -> int:
-        raise RedisConnectionError("redis unavailable")
+async def failing_counter(key: str, window: int) -> int:
+    raise OSError("database unavailable")
 
 
 @pytest.mark.asyncio
 async def test_rate_limiter_allows_100_requests_and_rejects_the_101st() -> None:
-    limiter = ApiKeyRateLimiter(FakeRedis(), clock=lambda: 1_000)
+    limiter = ApiKeyRateLimiter(FakeCounter(), clock=lambda: 1_000)
 
     decisions = [await limiter.check("ak_valid") for _ in range(101)]
 
@@ -48,21 +35,21 @@ async def test_rate_limiter_allows_100_requests_and_rejects_the_101st() -> None:
 
 @pytest.mark.asyncio
 async def test_rate_limiter_isolates_api_keys_without_storing_them() -> None:
-    redis = FakeRedis()
-    limiter = ApiKeyRateLimiter(redis, clock=lambda: 1_000)
+    counter = FakeCounter()
+    limiter = ApiKeyRateLimiter(counter, clock=lambda: 1_000)
 
     first = await limiter.check("ak_first")
     second = await limiter.check("ak_second")
 
     assert first is not None and first.remaining == 99
     assert second is not None and second.remaining == 99
-    assert len(redis.counts) == 2
-    assert all("ak_" not in key for key in redis.counts)
+    assert len(counter.counts) == 2
+    assert all("ak_" not in key for key in counter.counts)
 
 
 @pytest.mark.asyncio
-async def test_rate_limiter_fails_open_when_redis_is_unavailable() -> None:
-    limiter = ApiKeyRateLimiter(FailingRedis(), clock=lambda: 1_000)
+async def test_rate_limiter_fails_open_when_counter_is_unavailable() -> None:
+    limiter = ApiKeyRateLimiter(failing_counter, clock=lambda: 1_000)
 
     decision = await limiter.check("ak_valid")
 
@@ -72,7 +59,7 @@ async def test_rate_limiter_fails_open_when_redis_is_unavailable() -> None:
 @pytest.mark.asyncio
 async def test_rate_limiter_fails_closed_when_configured() -> None:
     limiter = ApiKeyRateLimiter(
-        FailingRedis(),
+        failing_counter,
         clock=lambda: 1_000,
         fail_open=False,
     )

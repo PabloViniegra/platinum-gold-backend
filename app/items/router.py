@@ -6,8 +6,7 @@ from fastapi import APIRouter, Depends, Path, Request, Response
 from app.auth.dependencies import require_scopes
 from app.auth.rate_limit import enforce_rate_limit
 from app.core.exceptions import ErrorResponse
-from app.items.cache import ItemCache
-from app.items.dependencies import get_item_cache, get_item_repository
+from app.items.dependencies import get_item_repository
 from app.items.repository import ItemRepository
 from app.items.schemas import (
     ItemFilterParams,
@@ -78,7 +77,7 @@ ITEM_CACHE_HEADERS = {
         "schema": {"type": "string"},
     },
     "Cache-Control": {
-        "description": "Allow private storage and require revalidation",
+        "description": "Shared cache for 30 seconds per API key",
         "schema": {"type": "string"},
     },
 }
@@ -94,19 +93,29 @@ ITEM_BY_ID_RESPONSES = {
 
 async def get_item_service(
     repository: Annotated[ItemRepository, Depends(get_item_repository)],
-    cache: Annotated[ItemCache, Depends(get_item_cache)],
 ) -> ItemService:
-    return ItemService(repository, cache)
+    return ItemService(repository)
 
 
+def cache_catalog(response: Response) -> None:
+    response.headers["Vary"] = "X-API-Key"
+    response.headers["Cache-Control"] = (
+        "public, max-age=0, s-maxage=30, must-revalidate, stale-if-error=0"
+    )
+
+
+@router.head("", response_model=None)
 @router.get("", response_model=ItemListResponse, responses=LIST_RESPONSES)
 async def list_items(
+    response: Response,
     params: Annotated[ItemListParams, Depends()],
     service: Annotated[ItemService, Depends(get_item_service)],
 ) -> ItemListResponse:
+    cache_catalog(response)
     return await service.list_items(params)
 
 
+@router.head("/random", response_model=None)
 @router.get("/random", response_model=ItemResponse, responses=ITEM_RESPONSES)
 async def get_random_item(
     params: Annotated[ItemFilterParams, Depends()],
@@ -115,6 +124,7 @@ async def get_random_item(
     return await service.get_random(params)
 
 
+@router.head("/{item_id}", response_model=None)
 @router.get(
     "/{item_id}",
     response_model=ItemResponse,
@@ -129,7 +139,7 @@ async def get_item(
     item = await service.get_by_game_id(item_id)
     etag = item_etag(item)
     response.headers["ETag"] = etag
-    response.headers["Cache-Control"] = "private, no-cache"
+    cache_catalog(response)
     if if_none_match_matches(request.headers.get("if-none-match"), etag):
         headers = dict(response.headers)
         headers.pop("content-length", None)
@@ -137,15 +147,18 @@ async def get_item(
     return item
 
 
+@meta_router.head("/meta", response_model=None)
 @meta_router.get(
     "/meta",
     response_model=MetaResponse,
     responses=PROTECTED_RESPONSES,
 )
 async def get_meta(
+    response: Response,
     request: Request,
     service: Annotated[ItemService, Depends(get_item_service)],
 ) -> MetaResponse:
+    cache_catalog(response)
     return await service.get_meta(request.app.version)
 
 

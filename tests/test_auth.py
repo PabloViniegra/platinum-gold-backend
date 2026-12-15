@@ -19,7 +19,6 @@ def build_settings() -> Settings:
     return Settings.model_validate(
         {
             "database_url": "postgresql+asyncpg://localhost/isaac_api",
-            "redis_url": "redis://localhost:6379/0",
             "clerk_secret_key": None,
         }
     )

@@ -1,0 +1,51 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Immutable deployment images for the catalog API and ingestion job.
+Resources:
+  Registry:
+    Type: AWS::ECR::Repository
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      ImageTagMutability: IMMUTABLE
+      LifecyclePolicy:
+        LifecyclePolicyText: |
+          {
+            "rules": [
+              {
+                "rulePriority": 1,
+                "description": "Keep the five most recent API images",
+                "selection": {
+                  "tagStatus": "tagged",
+                  "tagPrefixList": ["api-"],
+                  "countType": "imageCountMoreThan",
+                  "countNumber": 5
+                },
+                "action": {"type": "expire"}
+              },
+              {
+                "rulePriority": 2,
+                "description": "Keep the five most recent ingestion images",
+                "selection": {
+                  "tagStatus": "tagged",
+                  "tagPrefixList": ["ingest-"],
+                  "countType": "imageCountMoreThan",
+                  "countNumber": 5
+                },
+                "action": {"type": "expire"}
+              },
+              {
+                "rulePriority": 3,
+                "description": "Remove untagged images after a week",
+                "selection": {
+                  "tagStatus": "untagged",
+                  "countType": "sinceImagePushed",
+                  "countUnit": "days",
+                  "countNumber": 7
+                },
+                "action": {"type": "expire"}
+              }
+            ]
+          }
+Outputs:
+  Repository:
+    Value: !GetAtt Registry.RepositoryUri

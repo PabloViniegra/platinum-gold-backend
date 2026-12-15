@@ -1,0 +1,365 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Private PostgreSQL and on-demand Lambda containers behind CloudFront.
+Parameters:
+  ApiImage:
+    Type: String
+  IngestImage:
+    Type: String
+  Schedule:
+    Type: String
+    Default: cron(0 4 * * ? *)
+  ScheduleState:
+    Type: String
+    AllowedValues: [ENABLED, DISABLED]
+    Default: DISABLED
+Resources:
+  Network:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.74.0.0/16
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+  IPv6:
+    Type: AWS::EC2::VPCCidrBlock
+    Properties:
+      VpcId: !Ref Network
+      AmazonProvidedIpv6CidrBlock: true
+  Outbound:
+    Type: AWS::EC2::EgressOnlyInternetGateway
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Reach SSM, S3 and Clerk over IPv6 without a NAT gateway.
+        must: [Lambda subnets must be dual stack]
+    Properties:
+      VpcId: !Ref Network
+  Routes:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref Network
+  InternetRoute:
+    Type: AWS::EC2::Route
+    DependsOn: IPv6
+    Properties:
+      RouteTableId: !Ref Routes
+      DestinationIpv6CidrBlock: '::/0'
+      EgressOnlyInternetGatewayId: !Ref Outbound
+  First:
+    Type: AWS::EC2::Subnet
+    DependsOn: IPv6
+    Properties:
+      VpcId: !Ref Network
+      AvailabilityZone: !Select [0, !GetAZs '']
+      CidrBlock: 10.74.0.0/24
+      Ipv6CidrBlock: !Select [0, !Cidr [!Select [0, !GetAtt Network.Ipv6CidrBlocks], 2, 64]]
+  Second:
+    Type: AWS::EC2::Subnet
+    DependsOn: IPv6
+    Properties:
+      VpcId: !Ref Network
+      AvailabilityZone: !Select [1, !GetAZs '']
+      CidrBlock: 10.74.1.0/24
+      Ipv6CidrBlock: !Select [1, !Cidr [!Select [0, !GetAtt Network.Ipv6CidrBlocks], 2, 64]]
+  FirstRoutes:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref First
+      RouteTableId: !Ref Routes
+  SecondRoutes:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref Second
+      RouteTableId: !Ref Routes
+  Functions:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      VpcId: !Ref Network
+      GroupDescription: Lambda HTTPS and private PostgreSQL
+      SecurityGroupEgress:
+        - {IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIpv6: '::/0'}
+        - {IpProtocol: tcp, FromPort: 5432, ToPort: 5432, CidrIp: 10.74.0.0/16}
+  DatabaseAccess:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      VpcId: !Ref Network
+      GroupDescription: Only catalog functions can connect
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 5432
+          ToPort: 5432
+          SourceSecurityGroupId: !GetAtt Functions.GroupId
+  DatabaseSubnets:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties:
+      DBSubnetGroupDescription: Private catalog subnets
+      SubnetIds: [!Ref First, !Ref Second]
+  Database:
+    Type: AWS::RDS::DBInstance
+    DeletionPolicy: Snapshot
+    UpdateReplacePolicy: Snapshot
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Single writer for batch publication and origin quotas.
+        must: [No public endpoint, Keep snapshots on replacement]
+    Properties:
+      Engine: postgres
+      EngineVersion: '17'
+      EngineLifecycleSupport: open-source-rds-extended-support-disabled
+      DBInstanceClass: db.t4g.micro
+      DBName: catalog
+      MasterUsername: catalog_owner
+      MasterUserPassword: !Sub '{{resolve:ssm-secure:/${AWS::StackName}/MASTER_PASSWORD}}'
+      StorageType: gp3
+      AllocatedStorage: '20'
+      StorageEncrypted: true
+      MultiAZ: false
+      EnablePerformanceInsights: false
+      MonitoringInterval: 0
+      BackupRetentionPeriod: 1
+      PubliclyAccessible: false
+      DBSubnetGroupName: !Ref DatabaseSubnets
+      VPCSecurityGroups: [!GetAtt DatabaseAccess.GroupId]
+  Snapshots:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: {SSEAlgorithm: AES256}
+      VersioningConfiguration: {Status: Enabled}
+      LifecycleConfiguration:
+        Rules:
+          - Status: Enabled
+            NoncurrentVersionExpiration: {NoncurrentDays: 7}
+  RequireHttps:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref Snapshots
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Deny
+            Principal: '*'
+            Action: s3:*
+            Resource: [!GetAtt Snapshots.Arn, !Sub '${Snapshots.Arn}/*']
+            Condition:
+              Bool: {'aws:SecureTransport': 'false'}
+  ApiRole:
+    Type: AWS::IAM::Role
+    Properties:
+      PermissionsBoundary: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/PlatinumGoldRuntimeBoundary
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: lambda.amazonaws.com}
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole
+      Policies:
+        - PolicyName: RuntimeInputs
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: ssm:GetParameter
+                Resource:
+                  - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${AWS::StackName}/DATABASE_URL
+                  - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${AWS::StackName}/CLERK_SECRET_KEY
+  Api:
+    Type: AWS::Lambda::Function
+    DependsOn: [InternetRoute, FirstRoutes, SecondRoutes]
+    Properties:
+      Role: !GetAtt ApiRole.Arn
+      PackageType: Image
+      Code: {ImageUri: !Ref ApiImage}
+      MemorySize: 256
+      Timeout: 25
+      VpcConfig:
+        Ipv6AllowedForDualStack: true
+        SubnetIds: [!Ref First, !Ref Second]
+        SecurityGroupIds: [!GetAtt Functions.GroupId]
+      Environment:
+        Variables:
+          STACK_NAME: !Ref AWS::StackName
+          ENVIRONMENT: production
+          DEPENDENCY_TIMEOUT_SECONDS: '5'
+  ApiLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${Api}
+      RetentionInDays: 7
+  IngestRole:
+    Type: AWS::IAM::Role
+    Properties:
+      PermissionsBoundary: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/PlatinumGoldRuntimeBoundary
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: lambda.amazonaws.com}
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole
+      Policies:
+        - PolicyName: RuntimeInputs
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: ssm:GetParameter
+                Resource:
+                  - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${AWS::StackName}/DATABASE_URL
+                  - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${AWS::StackName}/INGEST_DATABASE_URL
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub '${Snapshots.Arn}/items.json'
+  Ingest:
+    Type: AWS::Lambda::Function
+    DependsOn: [InternetRoute, FirstRoutes, SecondRoutes]
+    Properties:
+      Role: !GetAtt IngestRole.Arn
+      PackageType: Image
+      Code: {ImageUri: !Ref IngestImage}
+      MemorySize: 512
+      Timeout: 840
+      VpcConfig:
+        Ipv6AllowedForDualStack: true
+        SubnetIds: [!Ref First, !Ref Second]
+        SecurityGroupIds: [!GetAtt Functions.GroupId]
+      Environment:
+        Variables:
+          STACK_NAME: !Ref AWS::StackName
+          ENVIRONMENT: production
+          DEPENDENCY_TIMEOUT_SECONDS: '30'
+          SNAPSHOT_BUCKET: !Ref Snapshots
+  IngestLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${Ingest}
+      RetentionInDays: 7
+  SchedulerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      PermissionsBoundary: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/PlatinumGoldRuntimeBoundary
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: scheduler.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+      Policies:
+        - PolicyName: InvokeBatch
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource: !GetAtt Ingest.Arn
+  Daily:
+    Type: AWS::Scheduler::Schedule
+    DependsOn: IngestLogs
+    Properties:
+      FlexibleTimeWindow: {Mode: 'OFF'}
+      ScheduleExpression: !Ref Schedule
+      State: !Ref ScheduleState
+      Target:
+        Arn: !GetAtt Ingest.Arn
+        RoleArn: !GetAtt SchedulerRole.Arn
+        Input: '{"action":"ingest"}'
+        RetryPolicy: {MaximumRetryAttempts: 1, MaximumEventAgeInSeconds: 900}
+  Url:
+    Type: AWS::Lambda::Url
+    Properties:
+      TargetFunctionArn: !GetAtt Api.Arn
+      AuthType: AWS_IAM
+  Signing:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        Name: !Sub '${AWS::StackName}-lambda'
+        OriginAccessControlOriginType: lambda
+        SigningBehavior: always
+        SigningProtocol: sigv4
+  Cache:
+    Type: AWS::CloudFront::CachePolicy
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Cache only explicit successful catalog responses.
+        must: [Isolate credentials and queries, Limit revocation delay to 30 seconds]
+    Properties:
+      CachePolicyConfig:
+        Name: !Sub '${AWS::StackName}-catalog'
+        DefaultTTL: 0
+        MinTTL: 0
+        MaxTTL: 30
+        ParametersInCacheKeyAndForwardedToOrigin:
+          CookiesConfig: {CookieBehavior: none}
+          HeadersConfig:
+            HeaderBehavior: whitelist
+            Headers: [X-API-Key]
+          QueryStringsConfig: {QueryStringBehavior: all}
+          EnableAcceptEncodingGzip: true
+          EnableAcceptEncodingBrotli: true
+  Distribution:
+    Type: AWS::CloudFront::Distribution
+    DependsOn: ApiLogs
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        PriceClass: PriceClass_100
+        IPV6Enabled: true
+        Origins:
+          - Id: api
+            DomainName: !Select [2, !Split ['/', !GetAtt Url.FunctionUrl]]
+            OriginAccessControlId: !GetAtt Signing.Id
+            CustomOriginConfig:
+              OriginProtocolPolicy: https-only
+              OriginSSLProtocols: [TLSv1.2]
+        DefaultCacheBehavior:
+          TargetOriginId: api
+          AllowedMethods: [GET, HEAD]
+          ViewerProtocolPolicy: https-only
+          CachePolicyId: !Ref Cache
+          Compress: true
+        CustomErrorResponses:
+          - {ErrorCode: 400, ErrorCachingMinTTL: 0}
+          - {ErrorCode: 403, ErrorCachingMinTTL: 0}
+          - {ErrorCode: 404, ErrorCachingMinTTL: 0}
+          - {ErrorCode: 500, ErrorCachingMinTTL: 0}
+          - {ErrorCode: 502, ErrorCachingMinTTL: 0}
+          - {ErrorCode: 503, ErrorCachingMinTTL: 0}
+          - {ErrorCode: 504, ErrorCachingMinTTL: 0}
+  InvokeUrl:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref Api
+      Action: lambda:InvokeFunctionUrl
+      FunctionUrlAuthType: AWS_IAM
+      Principal: cloudfront.amazonaws.com
+      SourceArn: !Sub arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${Distribution}
+  InvokeApi:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref Api
+      Action: lambda:InvokeFunction
+      InvokedViaFunctionUrl: true
+      Principal: cloudfront.amazonaws.com
+      SourceArn: !Sub arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${Distribution}
+Outputs:
+  Endpoint:
+    Value: !Sub https://${Distribution.DomainName}
+  Host:
+    Value: !GetAtt Database.Endpoint.Address
+  Bucket:
+    Value: !Ref Snapshots
+  Batch:
+    Value: !Ref Ingest

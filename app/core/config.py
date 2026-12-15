@@ -1,5 +1,4 @@
 import os
-from ipaddress import ip_address
 from typing import Literal
 from urllib.parse import parse_qs, unquote, urlsplit
 
@@ -8,13 +7,6 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DATABASE_QUERY_OPTIONS = frozenset({"prepared_statement_cache_size"})
 MAX_PREPARED_STATEMENT_CACHE_SIZE = 1000
-MAX_REDIS_DATABASE = 15
-DEFAULT_REDIS_MAX_CONNECTIONS = 20
-MAX_REDIS_CONNECTIONS = 100
-DEFAULT_CACHE_ITEM_TTL_SECONDS = 86400
-DEFAULT_CACHE_LIST_TTL_SECONDS = 900
-DEFAULT_CACHE_META_TTL_SECONDS = 86400
-MAX_CACHE_TTL_SECONDS = 604800
 INGESTION_UNIX_SOCKET_PATHS = frozenset({"/run/postgresql", "/var/run/postgresql"})
 DATABASE_ENVIRONMENT_OVERRIDES = frozenset(
     {
@@ -137,85 +129,6 @@ def validate_database_url(value: object) -> object:
     return value
 
 
-def validate_redis_url(value: object) -> object:
-    if not isinstance(value, str):
-        raise ValueError("REDIS_URL must use redis or rediss")
-    try:
-        parsed = urlsplit(value)
-        port = parsed.port
-        decoded_hostname = unquote(parsed.hostname or "")
-        decoded_parts = (
-            unquote(part)
-            for part in (
-                decoded_hostname,
-                parsed.username or "",
-                parsed.password or "",
-                parsed.path,
-            )
-        )
-        database = parsed.path.removeprefix("/")
-        if (
-            parsed.scheme not in {"redis", "rediss"}
-            or parsed.hostname is None
-            or any(
-                character.isspace() or ord(character) < 32 or ord(character) == 127
-                for character in value
-            )
-            or any(
-                character.isspace() or ord(character) < 32 or ord(character) == 127
-                for part in decoded_parts
-                for character in part
-            )
-            or "?" in value
-            or "#" in value
-            or parsed.query
-            or parsed.fragment
-            or parsed.username == ""
-            or parsed.password == ""
-            or parsed.netloc.count("@") > 1
-            or "," in parsed.netloc
-            or any(
-                character in {",", "@", "/", "\\", "?", "#", "[", "]"}
-                for character in decoded_hostname
-            )
-            or parsed.netloc.endswith(":")
-            or (port is not None and not 1 <= port <= 65535)
-            or (
-                parsed.path not in {"", "/"}
-                and (
-                    not database.isascii()
-                    or not database.isdigit()
-                    or int(database) > MAX_REDIS_DATABASE
-                )
-            )
-        ):
-            raise ValueError
-    except ValueError as exc:
-        raise ValueError("REDIS_URL must use redis or rediss") from exc
-    return value
-
-
-def is_loopback_host(hostname: str | None) -> bool:
-    if hostname == "localhost":
-        return True
-    try:
-        return hostname is not None and ip_address(hostname).is_loopback
-    except ValueError:
-        return False
-
-
-def validate_production_redis(environment: str, redis_url: SecretStr) -> None:
-    if environment != "production":
-        return
-
-    redis = urlsplit(redis_url.get_secret_value())
-    if not is_loopback_host(redis.hostname):
-        if redis.scheme != "rediss":
-            raise ValueError("Production REDIS_URL must use rediss")
-        if redis.password is None:
-            raise ValueError("Production remote REDIS_URL must specify a password")
-
-
 class PostgresSettings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -266,33 +179,7 @@ class Settings(PostgresSettings):
     app_name: str = "The Binding of Isaac API"
     app_version: str = "0.1.0"
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
-    redis_url: SecretStr
-    redis_max_connections: int = Field(
-        default=DEFAULT_REDIS_MAX_CONNECTIONS,
-        ge=1,
-        le=MAX_REDIS_CONNECTIONS,
-    )
-    cache_item_ttl_seconds: int = Field(
-        default=DEFAULT_CACHE_ITEM_TTL_SECONDS,
-        gt=0,
-        le=MAX_CACHE_TTL_SECONDS,
-    )
-    cache_list_ttl_seconds: int = Field(
-        default=DEFAULT_CACHE_LIST_TTL_SECONDS,
-        gt=0,
-        le=MAX_CACHE_TTL_SECONDS,
-    )
-    cache_meta_ttl_seconds: int = Field(
-        default=DEFAULT_CACHE_META_TTL_SECONDS,
-        gt=0,
-        le=MAX_CACHE_TTL_SECONDS,
-    )
     clerk_secret_key: SecretStr | None = None
-
-    @field_validator("redis_url", mode="before")
-    @classmethod
-    def validate_redis_url(cls, value: object) -> object:
-        return validate_redis_url(value)
 
     @model_validator(mode="after")
     def require_production_clerk_secret(self) -> "Settings":
@@ -303,30 +190,8 @@ class Settings(PostgresSettings):
             raise ValueError("Production CLERK_SECRET_KEY must be set")
         return self
 
-    @model_validator(mode="after")
-    def require_production_redis_tls(self) -> "Settings":
-        validate_production_redis(self.environment, self.redis_url)
-        return self
-
 
 class IngestionSettings(PostgresSettings):
-    redis_url: SecretStr
-    redis_max_connections: int = Field(
-        default=DEFAULT_REDIS_MAX_CONNECTIONS,
-        ge=1,
-        le=MAX_REDIS_CONNECTIONS,
-    )
-
-    @field_validator("redis_url", mode="before")
-    @classmethod
-    def validate_redis_url(cls, value: object) -> object:
-        return validate_redis_url(value)
-
-    @model_validator(mode="after")
-    def require_production_redis_tls(self) -> "IngestionSettings":
-        validate_production_redis(self.environment, self.redis_url)
-        return self
-
     @model_validator(mode="after")
     def require_explicit_database_target(self) -> "IngestionSettings":
         database = urlsplit(self.database_url.get_secret_value())

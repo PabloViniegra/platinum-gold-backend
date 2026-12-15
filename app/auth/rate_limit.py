@@ -6,21 +6,17 @@ from dataclasses import dataclass
 from typing import Annotated, Protocol, cast
 
 from fastapi import Depends, Request, Response, Security
-from redis.exceptions import RedisError
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.auth.dependencies import api_key_header
+from app.core.database import DATABASE_CONNECTION_ERRORS
 from app.core.exceptions import AppError
 
 RATE_LIMIT = 100
 RATE_LIMIT_WINDOW_SECONDS = 60
-RATE_LIMIT_SCRIPT = """
-local count = redis.call("INCR", KEYS[1])
-if count == 1 then
-    redis.call("EXPIRE", KEYS[1], ARGV[1])
-end
-return count
-"""
-RATE_LIMIT_FAILURES = (OSError, TimeoutError, RedisError)
+RATE_LIMIT_FAILURES = (*DATABASE_CONNECTION_ERRORS, SQLAlchemyError)
 rate_limit_logger = logging.getLogger("app.rate_limit")
 
 
@@ -28,13 +24,26 @@ class RateLimitUnavailableError(Exception):
     pass
 
 
-class RateLimitRedis(Protocol):
-    def eval(
-        self,
-        script: str,
-        number_of_keys: int,
-        *keys_and_args: str,
-    ) -> Awaitable[int]: ...
+class PostgresCounter:
+    def __init__(self, sessions: async_sessionmaker[AsyncSession]) -> None:
+        self.sessions = sessions
+
+    async def __call__(self, key: str, window: int) -> int:
+        async with self.sessions.begin() as session:
+            result = await session.execute(
+                text("""
+                    WITH expired AS (
+                        DELETE FROM rate_limits WHERE period < :period - 1
+                    )
+                    INSERT INTO rate_limits (period, key_hash, hits)
+                    VALUES (:period, :key, 1)
+                    ON CONFLICT (period, key_hash)
+                    DO UPDATE SET hits = rate_limits.hits + 1
+                    RETURNING hits
+                """),
+                {"period": window, "key": key},
+            )
+            return int(result.scalar_one())
 
 
 @dataclass(frozen=True)
@@ -64,32 +73,27 @@ class RateLimiter(Protocol):
 class ApiKeyRateLimiter:
     def __init__(
         self,
-        redis: RateLimitRedis,
+        increment: Callable[[str, int], Awaitable[int]],
         *,
         clock: Callable[[], float] = time.time,
         fail_open: bool = True,
     ) -> None:
-        self._redis = redis
+        self._increment = increment
         self._clock = clock
         self._fail_open = fail_open
 
     async def check(self, api_key: str) -> RateLimitDecision | None:
         now = int(self._clock())
         window = now // RATE_LIMIT_WINDOW_SECONDS
-        key = self._key(api_key, window)
+        key = hashlib.sha256(api_key.encode()).hexdigest()
         try:
-            count = await self._redis.eval(
-                RATE_LIMIT_SCRIPT,
-                1,
-                key,
-                str(RATE_LIMIT_WINDOW_SECONDS),
-            )
+            count = await self._increment(key, window)
         except RATE_LIMIT_FAILURES as exception:
             rate_limit_logger.warning(
                 "rate_limit_unavailable",
                 extra={
                     "event": "rate_limit_unavailable",
-                    "dependency": "redis",
+                    "dependency": "database",
                     "exception_type": type(exception).__name__,
                 },
             )
@@ -107,11 +111,6 @@ class ApiKeyRateLimiter:
             reset_at=reset_at,
             retry_after=None if allowed else max(1, reset_at - now),
         )
-
-    @staticmethod
-    def _key(api_key: str, window: int) -> str:
-        digest = hashlib.sha256(api_key.encode("utf-8")).hexdigest()
-        return f"rate:v1:{digest}:{window}"
 
 
 async def get_rate_limiter(request: Request) -> RateLimiter:

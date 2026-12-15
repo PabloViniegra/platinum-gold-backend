@@ -5,6 +5,7 @@ from typing import Protocol, cast
 from asyncpg import (  # type: ignore[reportMissingTypeStubs]
     CannotConnectNowError,
     PostgresConnectionError,
+    TooManyConnectionsError,
 )
 from asyncpg import (  # type: ignore[reportMissingTypeStubs]
     InterfaceError as AsyncpgInterfaceError,
@@ -57,6 +58,7 @@ DATABASE_CONNECTION_ERRORS = (
     CannotConnectNowError,
     OSError,
     PostgresConnectionError,
+    TooManyConnectionsError,
     TimeoutError,
 )
 

@@ -12,7 +12,6 @@ def test_settings_accept_valid_runtime_configuration() -> None:
     settings = Settings.model_validate(
         {
             "database_url": "postgresql+asyncpg://user:password@localhost/isaac_api",
-            "redis_url": "redis://localhost:6379/0",
         }
     )
 
@@ -29,7 +28,6 @@ def test_production_settings_require_nonempty_clerk_secret(
             {
                 "environment": "production",
                 "database_url": "postgresql+asyncpg://localhost/isaac_api",
-                "redis_url": "redis://localhost:6379/0",
                 "clerk_secret_key": clerk_secret_key,
             }
         )
@@ -40,7 +38,6 @@ def test_production_settings_accept_clerk_secret() -> None:
         {
             "environment": "production",
             "database_url": "postgresql+asyncpg://localhost/isaac_api",
-            "redis_url": "redis://localhost:6379/0",
             "clerk_secret_key": "clerk-secret",
         }
     )
@@ -53,7 +50,6 @@ def test_test_environment_does_not_require_clerk_secret() -> None:
         {
             "environment": "test",
             "database_url": "postgresql+asyncpg://localhost/isaac_api",
-            "redis_url": "redis://localhost:6379/0",
             "clerk_secret_key": None,
         }
     )
@@ -68,7 +64,6 @@ def test_settings_accept_safe_asyncpg_query_options() -> None:
                 "postgresql+asyncpg://user:password@localhost/isaac_api"
                 "?prepared_statement_cache_size=0"
             ),
-            "redis_url": "redis://localhost:6379/0",
         }
     )
 
@@ -77,39 +72,33 @@ def test_settings_accept_safe_asyncpg_query_options() -> None:
     )
 
 
-def test_settings_require_database_and_redis_urls(
+def test_settings_require_database_url(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("DATABASE_URL", raising=False)
-    monkeypatch.delenv("REDIS_URL", raising=False)
     with pytest.raises(ValidationError):
         Settings.model_validate({})
 
 
-def test_ingestion_settings_require_database_and_redis_urls(
+def test_ingestion_settings_require_database_url(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("DATABASE_URL", raising=False)
-    monkeypatch.delenv("REDIS_URL", raising=False)
 
     with pytest.raises(ValidationError):
-        IngestionSettings.model_validate(
-            {"database_url": "postgresql+asyncpg://localhost/isaac_api"}
-        )
+        IngestionSettings.model_validate({})
 
     settings = IngestionSettings.model_validate(
         {
             "database_url": "postgresql+asyncpg://localhost/isaac_api",
-            "redis_url": "redis://localhost:6379/0",
         }
     )
 
     assert settings.database_url.get_secret_value().startswith("postgresql+asyncpg://")
-    assert settings.redis_url.get_secret_value() == "redis://localhost:6379/0"
 
 
 def test_ingestion_settings_accept_local_unix_socket_database_url(
@@ -126,7 +115,6 @@ def test_ingestion_settings_accept_local_unix_socket_database_url(
         settings = IngestionSettings.model_validate(
             {
                 "database_url": database_url,
-                "redis_url": "redis://localhost:6379/0",
             }
         )
 
@@ -146,7 +134,6 @@ def test_ingestion_settings_reject_driver_remote_target_override(
                 "database_url": (
                     "postgresql+asyncpg://user:password@localhost/isaac_api"
                 ),
-                "redis_url": "redis://localhost:6379/0",
             }
         )
 
@@ -179,7 +166,6 @@ def test_ingestion_settings_rejects_unpinned_driver_target_fields(
         IngestionSettings.model_validate(
             {
                 "database_url": database_url,
-                "redis_url": "redis://localhost:6379/0",
             }
         )
 
@@ -195,7 +181,6 @@ def test_ingestion_settings_rejects_empty_driver_credentials(
         IngestionSettings.model_validate(
             {
                 "database_url": "postgresql+asyncpg://user@localhost/isaac_api",
-                "redis_url": "redis://localhost:6379/0",
             }
         )
 
@@ -216,7 +201,6 @@ def test_ingestion_settings_rejects_ambient_connection_options(
                 "database_url": (
                     "postgresql+asyncpg://user:password@localhost/isaac_api"
                 ),
-                "redis_url": "redis://localhost:6379/0",
             }
         )
 
@@ -230,7 +214,6 @@ def test_ingestion_settings_reject_ssl_keylog_environment(
         IngestionSettings.model_validate(
             {
                 "database_url": "postgresql+asyncpg://user:password@localhost/isaac_api",
-                "redis_url": "redis://localhost:6379/0",
             }
         )
 
@@ -245,7 +228,6 @@ def test_runtime_settings_allow_driver_environment_compatibility(
     monkeypatch.setenv(
         "DATABASE_URL", "postgresql+asyncpg://user:password@localhost/isaac_api"
     )
-    monkeypatch.setenv("REDIS_URL", "redis://localhost:6379/0")
 
     settings_factory = cast(Callable[[], Settings], Settings)
     settings = settings_factory()
@@ -354,13 +336,11 @@ def test_runtime_settings_allow_driver_environment_compatibility(
             "database_url",
             "postgresql+asyncpg:///isaac_api?service=remote",
         ),
-        ("redis_url", "http://localhost:6379/0"),
     ],
 )
 def test_settings_reject_incompatible_url_schemes(field: str, value: str) -> None:
     values = {
         "database_url": "postgresql+asyncpg://localhost/isaac_api",
-        "redis_url": "redis://localhost:6379/0",
         field: value,
     }
 
@@ -377,7 +357,6 @@ def test_ingestion_settings_require_explicit_database_target(
             {
                 "environment": environment,
                 "database_url": "postgresql+asyncpg:///isaac_api",
-                "redis_url": "redis://localhost:6379/0",
             }
         )
 
@@ -387,7 +366,6 @@ def test_ingestion_settings_reject_unapproved_socket_directory() -> None:
         IngestionSettings.model_validate(
             {
                 "database_url": "postgresql+asyncpg:///isaac_api?host=%2Ftmp",
-                "redis_url": "redis://localhost:6379/0",
             }
         )
 
@@ -401,7 +379,6 @@ def test_settings_rejects_oversized_cache_representation() -> None:
                     "postgresql+asyncpg://localhost/isaac_api?"
                     f"prepared_statement_cache_size={cache_size}"
                 ),
-                "redis_url": "redis://localhost:6379/0",
             }
         )
 
@@ -411,7 +388,6 @@ def test_ingestion_settings_require_user_for_remote_database() -> None:
         IngestionSettings.model_validate(
             {
                 "database_url": "postgresql+asyncpg://database.example/isaac_api",
-                "redis_url": "redis://localhost:6379/0",
             }
         )
 
@@ -421,20 +397,6 @@ def test_ingestion_settings_require_password_for_remote_database() -> None:
         IngestionSettings.model_validate(
             {
                 "database_url": "postgresql+asyncpg://user@database.example/isaac_api",
-                "redis_url": "redis://localhost:6379/0",
-            }
-        )
-
-
-def test_ingestion_settings_require_production_redis_tls() -> None:
-    with pytest.raises(ValidationError):
-        IngestionSettings.model_validate(
-            {
-                "environment": "production",
-                "database_url": (
-                    "postgresql+asyncpg://user:password@database.example/isaac_api"
-                ),
-                "redis_url": "redis://default:token@cache.example/0",
             }
         )
 
@@ -443,7 +405,6 @@ def test_settings_repr_does_not_expose_credentials() -> None:
     settings = Settings.model_validate(
         {
             "database_url": "postgresql+asyncpg://user:db-secret@localhost/isaac_api",
-            "redis_url": "redis://user:redis-secret@localhost:6379/0",
             "clerk_secret_key": "clerk-secret",
         }
     )
@@ -451,7 +412,6 @@ def test_settings_repr_does_not_expose_credentials() -> None:
     representation = repr(settings)
 
     assert "db-secret" not in representation
-    assert "redis-secret" not in representation
     assert "clerk-secret" not in representation
 
 
@@ -460,32 +420,23 @@ def test_validation_errors_do_not_expose_credentials() -> None:
         Settings.model_validate(
             {
                 "database_url": "postgresql://user:db-secret@localhost/isaac_api",
-                "redis_url": "http://user:redis-secret@localhost:6379/0",
             }
         )
 
     message = str(error.value)
 
     assert "db-secret" not in message
-    assert "redis-secret" not in message
 
 
 @pytest.mark.parametrize(
-    ("database_url", "redis_url"),
+    "database_url",
     [
-        (
-            "postgresql+asyncpg://user:password@database.example/isaac_api?sslmode=require",
-            "rediss://cache.example/0",
-        ),
-        (
-            "postgresql+asyncpg://user:password@database.example/isaac_api?ssl=require",
-            "redis://cache.example/0",
-        ),
+        "postgresql+asyncpg://user:password@database.example/isaac_api?sslmode=require",
+        "postgresql+asyncpg://user:password@database.example/isaac_api?ssl=require",
     ],
 )
 def test_production_requires_tls_for_remote_services(
     database_url: str,
-    redis_url: str,
 ) -> None:
     with pytest.raises(ValidationError):
         Settings.model_validate(
@@ -493,7 +444,6 @@ def test_production_requires_tls_for_remote_services(
                 "environment": "production",
                 "clerk_secret_key": "clerk-secret",
                 "database_url": database_url,
-                "redis_url": redis_url,
             }
         )
 
@@ -506,112 +456,7 @@ def test_production_enables_driver_tls_for_remote_database() -> None:
             "database_url": (
                 "postgresql+asyncpg://user:password@database.example/isaac_api"
             ),
-            "redis_url": "rediss://default:token@cache.example/0",
         }
     )
 
     assert settings.database_requires_tls is True
-
-
-@pytest.mark.parametrize(
-    "redis_url",
-    [
-        "redis://localhost:6379/0?socket_timeout=60",
-        "redis://localhost:6379/0#fragment",
-        "redis://localhost:6379/not-a-database",
-        "redis://localhost:6379/16",
-        "redis://localhost:0/0",
-        "redis://host1,host2:6379/0",
-        "redis://host1%2Chost2:6379/0",
-        "redis://host%40other:6379/0",
-        "redis://host%2Fother:6379/0",
-        "redis://host%5Cother:6379/0",
-        "redis://host%3Fother:6379/0",
-        "redis://host%23other:6379/0",
-        "redis://user:@localhost:6379/0",
-        "redis://localhost:6379/0\n",
-    ],
-)
-def test_settings_reject_unsafe_redis_urls(redis_url: str) -> None:
-    with pytest.raises(ValidationError):
-        Settings.model_validate(
-            {
-                "database_url": "postgresql+asyncpg://localhost/isaac_api",
-                "redis_url": redis_url,
-            }
-        )
-
-
-def test_production_remote_redis_requires_password() -> None:
-    with pytest.raises(ValidationError):
-        Settings.model_validate(
-            {
-                "environment": "production",
-                "clerk_secret_key": "clerk-secret",
-                "database_url": (
-                    "postgresql+asyncpg://user:password@database.example/isaac_api"
-                ),
-                "redis_url": "rediss://cache.example:6379/0",
-            }
-        )
-
-
-@pytest.mark.parametrize(
-    "redis_url",
-    [
-        "redis://127.0.0.2:6379/0",
-        "redis://[0:0:0:0:0:0:0:1]:6379/0",
-    ],
-)
-def test_production_accepts_unencrypted_loopback_redis(redis_url: str) -> None:
-    settings = Settings.model_validate(
-        {
-            "environment": "production",
-            "clerk_secret_key": "clerk-secret",
-            "database_url": (
-                "postgresql+asyncpg://user:password@database.example/isaac_api"
-            ),
-            "redis_url": redis_url,
-        }
-    )
-
-    assert settings.redis_url.get_secret_value() == redis_url
-
-
-@pytest.mark.parametrize(
-    "redis_url",
-    [
-        "redis://localhost:6379",
-        "redis://localhost:6379/",
-        "redis://localhost:6379/0",
-        "rediss://default:token@cache.example:6379/15",
-    ],
-)
-def test_settings_accept_safe_redis_urls(redis_url: str) -> None:
-    settings = Settings.model_validate(
-        {
-            "database_url": "postgresql+asyncpg://localhost/isaac_api",
-            "redis_url": redis_url,
-        }
-    )
-
-    assert settings.redis_url.get_secret_value() == redis_url
-
-
-@pytest.mark.parametrize(
-    "field",
-    [
-        "cache_item_ttl_seconds",
-        "cache_list_ttl_seconds",
-        "cache_meta_ttl_seconds",
-    ],
-)
-def test_settings_require_positive_cache_ttls(field: str) -> None:
-    with pytest.raises(ValidationError):
-        Settings.model_validate(
-            {
-                "database_url": "postgresql+asyncpg://localhost/isaac_api",
-                "redis_url": "redis://localhost:6379/0",
-                field: 0,
-            }
-        )

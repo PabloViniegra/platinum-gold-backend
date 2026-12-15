@@ -11,7 +11,6 @@ class HealthResponse(BaseModel):
 
 class ServiceStates(BaseModel):
     database: Literal["up", "down"]
-    redis: Literal["up", "down"]
 
 
 class ReadinessResponse(BaseModel):

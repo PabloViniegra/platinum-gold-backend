@@ -32,8 +32,6 @@ class JsonFormatter(logging.Formatter):
             "status",
             "duration_ms",
             "dependency",
-            "cache_resource",
-            "cache_operation",
             "exception_type",
             "exception_file",
             "exception_function",
@@ -81,7 +79,9 @@ class RequestLoggingMiddleware:
             if message["type"] == "http.response.start":
                 response_started = True
                 status = cast(int, message["status"])
-                MutableHeaders(scope=message)["X-Request-ID"] = request_id
+                headers = MutableHeaders(scope=message)
+                headers["X-Request-ID"] = request_id
+                headers.setdefault("Cache-Control", "no-store")
             await send(message)
 
         try:
