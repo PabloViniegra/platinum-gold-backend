@@ -200,6 +200,26 @@ async def test_repository_reads_and_filters_items(
         item_type="active",
         version="repentance",
     )
+    paged_items, paged_total = await repository.list_items_with_total(
+        search="100",
+        quality=2,
+        item_type="active",
+        version="repentance",
+        sort="game_id",
+        order="asc",
+        limit=1,
+        offset=1,
+    )
+    empty_page_items, empty_page_total = await repository.list_items_with_total(
+        search="100",
+        quality=2,
+        item_type="active",
+        version="repentance",
+        sort="game_id",
+        order="asc",
+        limit=1,
+        offset=10,
+    )
     catalog_meta = await repository.get_catalog_meta()
 
     assert result is not None
@@ -207,6 +227,10 @@ async def test_repository_reads_and_filters_items(
     assert [matching.name for matching in escaped_search] == ["100%_Damage"]
     assert [matching.name for matching in first_page] == ["100%_Damage"]
     assert [matching.name for matching in second_page] == ["100xxDamage"]
+    assert [matching.name for matching in paged_items] == ["100xxDamage"]
+    assert paged_total == 3
+    assert empty_page_items == []
+    assert empty_page_total == 3
     assert total == 3
     assert catalog_meta.items == 8
     assert catalog_meta.metadata is None

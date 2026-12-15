@@ -84,6 +84,9 @@ def create_database(
         settings.database_url.get_secret_value(),
         connect_args=database_connect_args(settings),
         pool_pre_ping=True,
+        pool_size=2,
+        max_overflow=2,
+        pool_recycle=300,
     )
     return engine, async_sessionmaker(engine, expire_on_commit=False)
 

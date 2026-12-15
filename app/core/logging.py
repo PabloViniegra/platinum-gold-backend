@@ -31,6 +31,9 @@ class JsonFormatter(logging.Formatter):
             "path",
             "status",
             "duration_ms",
+            "rate_limit_ms",
+            "auth_ms",
+            "catalog_cache_hit",
             "dependency",
             "exception_type",
             "exception_file",
@@ -111,14 +114,16 @@ class RequestLoggingMiddleware:
             response = JSONResponse(status_code=500, content=error.model_dump())
             await response(scope, receive, send_with_request_id)
         finally:
-            request_logger.info(
-                "request_completed",
-                extra={
-                    "event": "request_completed",
-                    "request_id": request_id,
-                    "method": scope["method"],
-                    "path": API_KEY_PATTERN.sub("ak_[REDACTED]", scope["path"]),
-                    "status": status,
-                    "duration_ms": round((perf_counter() - started_at) * 1000, 3),
-                },
-            )
+            state = cast(dict[str, object], scope.get("state") or {})
+            extra: dict[str, object] = {
+                "event": "request_completed",
+                "request_id": request_id,
+                "method": scope["method"],
+                "path": API_KEY_PATTERN.sub("ak_[REDACTED]", scope["path"]),
+                "status": status,
+                "duration_ms": round((perf_counter() - started_at) * 1000, 3),
+            }
+            for metric in ("rate_limit_ms", "auth_ms", "catalog_cache_hit"):
+                if metric in state:
+                    extra[metric] = state[metric]
+            request_logger.info("request_completed", extra=extra)

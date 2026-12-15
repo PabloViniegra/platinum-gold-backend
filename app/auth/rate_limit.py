@@ -24,26 +24,47 @@ class RateLimitUnavailableError(Exception):
     pass
 
 
+_INCREMENT_WITH_PRUNE_SQL = text("""
+    WITH expired AS (
+        DELETE FROM rate_limits WHERE period < :period - 1
+    )
+    INSERT INTO rate_limits (period, key_hash, hits)
+    VALUES (:period, :key, 1)
+    ON CONFLICT (period, key_hash)
+    DO UPDATE SET hits = rate_limits.hits + 1
+    RETURNING hits
+""")
+
+_INCREMENT_ONLY_SQL = text("""
+    INSERT INTO rate_limits (period, key_hash, hits)
+    VALUES (:period, :key, 1)
+    ON CONFLICT (period, key_hash)
+    DO UPDATE SET hits = rate_limits.hits + 1
+    RETURNING hits
+""")
+
+
 class PostgresCounter:
     def __init__(self, sessions: async_sessionmaker[AsyncSession]) -> None:
         self.sessions = sessions
+        self._last_pruned_window: int | None = None
 
     async def __call__(self, key: str, window: int) -> int:
+        should_prune = (
+            self._last_pruned_window is None or window > self._last_pruned_window
+        )
+        statement = _INCREMENT_WITH_PRUNE_SQL if should_prune else _INCREMENT_ONLY_SQL
         async with self.sessions.begin() as session:
             result = await session.execute(
-                text("""
-                    WITH expired AS (
-                        DELETE FROM rate_limits WHERE period < :period - 1
-                    )
-                    INSERT INTO rate_limits (period, key_hash, hits)
-                    VALUES (:period, :key, 1)
-                    ON CONFLICT (period, key_hash)
-                    DO UPDATE SET hits = rate_limits.hits + 1
-                    RETURNING hits
-                """),
+                statement,
                 {"period": window, "key": key},
             )
-            return int(result.scalar_one())
+            hits = int(result.scalar_one())
+        if should_prune and (
+            self._last_pruned_window is None or window > self._last_pruned_window
+        ):
+            self._last_pruned_window = window
+        return hits
 
 
 @dataclass(frozen=True)
@@ -127,10 +148,12 @@ async def get_rate_limiter(request: Request) -> RateLimiter:
 async def enforce_rate_limit(
     api_key: Annotated[str | None, Security(api_key_header)],
     limiter: Annotated[RateLimiter, Depends(get_rate_limiter)],
+    request: Request,
     response: Response,
 ) -> None:
     if not api_key:
         return
+    started_at = time.perf_counter()
     try:
         decision = await limiter.check(api_key)
     except RateLimitUnavailableError:
@@ -139,6 +162,10 @@ async def enforce_rate_limit(
             "SERVICE_UNAVAILABLE",
             "A required service is unavailable",
         ) from None
+    finally:
+        request.state.rate_limit_ms = round(
+            (time.perf_counter() - started_at) * 1000, 3
+        )
     if decision is None:
         return
     headers = decision.headers

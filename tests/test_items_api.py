@@ -108,6 +108,27 @@ class FakeItemRepository:
         )
         return items[offset : offset + limit]
 
+    async def list_items_with_total(
+        self,
+        *,
+        search: str | None,
+        quality: int | None,
+        item_type: str | None,
+        version: str | None,
+        sort: str,
+        order: str,
+        limit: int,
+        offset: int,
+    ) -> tuple[list[ItemRecord], int]:
+        self.list_calls += 1
+        items = self._filtered(search, quality, item_type, version)
+        reverse = order == "desc"
+        items.sort(
+            key=lambda item: (getattr(item, sort), item.game_id),
+            reverse=reverse,
+        )
+        return items[offset : offset + limit], len(items)
+
     async def count_items(
         self,
         *,

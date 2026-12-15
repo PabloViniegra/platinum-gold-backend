@@ -12,6 +12,7 @@ from app.core.database import create_database
 from app.core.exceptions import register_exception_handlers
 from app.core.logging import RequestLoggingMiddleware, configure_logging
 from app.health.router import router as health_router
+from app.items.cache import CatalogCache
 from app.items.router import meta_router
 from app.items.router import router as items_router
 
@@ -39,6 +40,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.settings = runtime_settings
             app.state.database_engine = database_engine
             app.state.session_factory = session_factory
+            app.state.catalog_cache = CatalogCache()
             app.state.rate_limiter = rate_limiter
             app.state.api_key_verifier = await bind_api_key_verifier(
                 stack,

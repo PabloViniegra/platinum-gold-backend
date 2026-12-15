@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, MagicMock, Mock
 import pytest
 
 from app.ingestion.loader import MAX_SNAPSHOT_BYTES
-from scripts import aws_runtime
+from scripts import api_runtime, aws_runtime
 
 
 @pytest.fixture
@@ -107,3 +107,30 @@ async def test_migration_creates_reader_only_when_missing(
     assert ("CREATE ROLE catalog_api LOGIN" in statements) is not exists
     assert "GRANT SELECT ON items, dataset_metadata TO catalog_api" in statements
     engine.dispose.assert_awaited_once()
+
+
+def test_api_runtime_loads_parameters_with_single_client(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def get_parameter(
+        *,
+        Name: str,
+        WithDecryption: bool,
+    ) -> dict[str, dict[str, str]]:
+        return {"Parameter": {"Value": f"value:{Name}:{WithDecryption}"}}
+
+    ssm_client = Mock()
+    ssm_client.get_parameter.side_effect = get_parameter
+    client_factory = Mock(return_value=ssm_client)
+    monkeypatch.setenv("STACK_NAME", "test")
+    monkeypatch.setattr(api_runtime.boto3, "client", client_factory)
+
+    values = api_runtime.load_parameters("DATABASE_URL", "CLERK_SECRET_KEY")
+
+    assert values == {
+        "DATABASE_URL": "value:/test/DATABASE_URL:True",
+        "CLERK_SECRET_KEY": "value:/test/CLERK_SECRET_KEY:True",
+    }
+    client_factory.assert_called_once_with("ssm")
+    assert ssm_client.get_parameter.call_count == 2
+    assert api_runtime.load_parameters() == {}

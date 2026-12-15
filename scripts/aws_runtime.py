@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING, cast
 from urllib.parse import urlsplit
 
 import boto3
-import uvicorn
 from alembic.config import Config
 from sqlalchemy import text
 
@@ -78,9 +77,3 @@ def handler(event: dict[str, object], context: object) -> None:
             asyncio.run(run_ingestion(path))
     except Exception as exc:
         raise RuntimeError(f"Batch failed ({type(exc).__name__})") from None
-
-
-if __name__ == "__main__":
-    os.environ["DATABASE_URL"] = parameter("DATABASE_URL")
-    os.environ["CLERK_SECRET_KEY"] = parameter("CLERK_SECRET_KEY")
-    uvicorn.run("app.main:app", host="0.0.0.0", port=8080, access_log=False)

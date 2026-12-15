@@ -177,8 +177,9 @@ Resources:
     Properties:
       Role: !GetAtt ApiRole.Arn
       PackageType: Image
+      Architectures: [arm64]
       Code: {ImageUri: !Ref ApiImage}
-      MemorySize: 256
+      MemorySize: 512
       Timeout: 25
       VpcConfig:
         Ipv6AllowedForDualStack: true
@@ -225,6 +226,7 @@ Resources:
     Properties:
       Role: !GetAtt IngestRole.Arn
       PackageType: Image
+      Architectures: [arm64]
       Code: {ImageUri: !Ref IngestImage}
       MemorySize: 512
       Timeout: 840

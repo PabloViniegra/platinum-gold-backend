@@ -1,3 +1,4 @@
+from time import perf_counter
 from typing import Annotated, Protocol
 
 from fastapi import Depends, Request, Security
@@ -33,11 +34,13 @@ async def get_api_key_verifier(request: Request) -> ApiKeyVerifier:
 
 
 async def get_principal(
+    request: Request,
     api_key: Annotated[str | None, Security(api_key_header)],
     verifier: Annotated[ApiKeyVerifier, Depends(get_api_key_verifier)],
 ) -> ApiPrincipal:
     if not api_key:
         raise AppError(401, "API_KEY_REQUIRED", "API key required")
+    started_at = perf_counter()
     try:
         return await verifier.verify(api_key)
     except InvalidApiKeyError:
@@ -48,6 +51,8 @@ async def get_principal(
             "SERVICE_UNAVAILABLE",
             "A required service is unavailable",
         ) from None
+    finally:
+        request.state.auth_ms = round((perf_counter() - started_at) * 1000, 3)
 
 
 def require_scopes(*required: str):

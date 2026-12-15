@@ -1,5 +1,3 @@
-from dataclasses import asdict
-
 from app.core.exceptions import AppError
 from app.items.repository import ItemRecord, ItemRepository
 from app.items.schemas import (
@@ -23,7 +21,7 @@ class ItemService:
         return to_item_response(item)
 
     async def list_items(self, params: ItemListParams) -> ItemListResponse:
-        items = await self._repository.list_items(
+        items, total = await self._repository.list_items_with_total(
             search=params.search,
             quality=params.quality,
             item_type=params.type,
@@ -32,12 +30,6 @@ class ItemService:
             order=params.order,
             limit=params.limit,
             offset=params.offset,
-        )
-        total = await self._repository.count_items(
-            search=params.search,
-            quality=params.quality,
-            item_type=params.type,
-            version=params.version,
         )
         return ItemListResponse(
             items=[to_item_response(item) for item in items],
@@ -74,6 +66,7 @@ class ItemService:
 
 
 def to_item_response(item: ItemRecord) -> ItemResponse:
+    sprite = item.sprite
     return ItemResponse(
         game_id=item.game_id,
         name=item.name,
@@ -82,6 +75,15 @@ def to_item_response(item: ItemRecord) -> ItemResponse:
         type=item.item_type,
         recharge_time=item.recharge_time,
         image_url=item.image_url,
-        sprite=None if item.sprite is None else SpriteResponse(**asdict(item.sprite)),
+        sprite=(
+            None
+            if sprite is None
+            else SpriteResponse(
+                x=sprite.x,
+                y=sprite.y,
+                width=sprite.width,
+                height=sprite.height,
+            )
+        ),
         introduced_in_version=item.introduced_in_version,
     )

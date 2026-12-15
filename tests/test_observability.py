@@ -216,10 +216,16 @@ def test_json_formatter_allowlists_fields() -> None:
         exc_info=None,
     )
     record.request_id = "request-1"
+    record.rate_limit_ms = 1.25
+    record.auth_ms = 0.05
+    record.catalog_cache_hit = True
     record.database_url = "postgresql://user:secret@database.example/db"
 
     payload = json.loads(JsonFormatter().format(record))
 
     assert payload["request_id"] == "request-1"
+    assert payload["rate_limit_ms"] == 1.25
+    assert payload["auth_ms"] == 0.05
+    assert payload["catalog_cache_hit"] is True
     assert "database_url" not in payload
     assert "secret" not in json.dumps(payload)

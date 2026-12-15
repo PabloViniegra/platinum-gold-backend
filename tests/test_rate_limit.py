@@ -1,6 +1,12 @@
+from unittest.mock import AsyncMock, MagicMock
+
 import pytest
 
-from app.auth.rate_limit import ApiKeyRateLimiter, RateLimitUnavailableError
+from app.auth.rate_limit import (
+    ApiKeyRateLimiter,
+    PostgresCounter,
+    RateLimitUnavailableError,
+)
 
 
 class FakeCounter:
@@ -66,3 +72,34 @@ async def test_rate_limiter_fails_closed_when_configured() -> None:
 
     with pytest.raises(RateLimitUnavailableError):
         await limiter.check("ak_valid")
+
+
+@pytest.mark.asyncio
+async def test_postgres_counter_only_prunes_on_new_window() -> None:
+    executed_sql: list[str] = []
+
+    async def fake_execute(statement: object, params: dict[str, object]) -> MagicMock:
+        executed_sql.append(str(statement))
+        result = MagicMock()
+        result.scalar_one.return_value = len(executed_sql)
+        return result
+
+    session = MagicMock()
+    session.execute = AsyncMock(side_effect=fake_execute)
+    sessions = MagicMock()
+    sessions.begin.return_value.__aenter__.return_value = session
+    sessions.begin.return_value.__aexit__.return_value = None
+
+    counter = PostgresCounter(sessions)
+
+    assert await counter("key-1", 100) == 1
+    assert await counter("key-1", 100) == 2
+    assert await counter("key-2", 100) == 3
+    assert await counter("key-1", 101) == 4
+    assert await counter("key-1", 101) == 5
+
+    assert "DELETE FROM rate_limits" in executed_sql[0]
+    assert "DELETE FROM rate_limits" not in executed_sql[1]
+    assert "DELETE FROM rate_limits" not in executed_sql[2]
+    assert "DELETE FROM rate_limits" in executed_sql[3]
+    assert "DELETE FROM rate_limits" not in executed_sql[4]

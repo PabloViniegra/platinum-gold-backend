@@ -22,8 +22,12 @@ PY
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+prev_docker_config="${DOCKER_CONFIG:-$HOME/.docker}"
 export DOCKER_CONFIG="$work/docker"
 mkdir "$DOCKER_CONFIG"
+if [[ -d "$prev_docker_config/buildx" ]]; then
+    ln -s "$prev_docker_config/buildx" "$DOCKER_CONFIG/buildx"
+fi
 
 output() {
     aws cloudformation describe-stacks --stack-name "$1" \
@@ -117,7 +121,7 @@ repo=$(output "$stack-registry" Repository)
 tag=$(openssl rand -hex 10)
 aws ecr get-login-password | docker login --username AWS --password-stdin "${repo%%/*}"
 for target in api ingest; do
-    docker buildx build --platform linux/amd64 --provenance=false --sbom=false \
+    docker buildx build --platform linux/arm64 --provenance=false --sbom=false \
         --target "$target" --push -t "$repo:$target-$tag" .
 done
 deploy_app "$schedule_state"

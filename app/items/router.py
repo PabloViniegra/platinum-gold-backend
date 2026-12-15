@@ -135,16 +135,21 @@ async def get_item(
     request: Request,
     response: Response,
     service: Annotated[ItemService, Depends(get_item_service)],
-) -> ItemResponse | Response:
+) -> Response:
     item = await service.get_by_game_id(item_id)
-    etag = item_etag(item)
+    representation = item.model_dump_json(by_alias=True).encode("utf-8")
+    etag = representation_etag(representation)
     response.headers["ETag"] = etag
     cache_catalog(response)
+    headers = dict(response.headers)
     if if_none_match_matches(request.headers.get("if-none-match"), etag):
-        headers = dict(response.headers)
         headers.pop("content-length", None)
         return Response(status_code=304, headers=headers)
-    return item
+    return Response(
+        content=representation,
+        media_type="application/json",
+        headers=headers,
+    )
 
 
 @meta_router.head("/meta", response_model=None)
@@ -162,8 +167,7 @@ async def get_meta(
     return await service.get_meta(request.app.version)
 
 
-def item_etag(item: ItemResponse) -> str:
-    representation = item.model_dump_json(by_alias=True).encode("utf-8")
+def representation_etag(representation: bytes) -> str:
     digest = hashlib.sha256(representation).hexdigest()
     return f'W/"{digest}"'
 
