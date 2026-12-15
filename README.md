@@ -48,6 +48,11 @@ ingestion, deployment checks and rollback.
 
 ## Architecture
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/architecture/stack-dark.png" />
+  <img src="docs/architecture/stack.png" alt="Architecture diagram: Astro on Vercel calls CloudFront, which signs requests to the FastAPI Lambda in private subnets; the API reads PostgreSQL on RDS, verifies API keys with Clerk and reads secrets from SSM. EventBridge Scheduler runs a daily ingestion Lambda that loads the S3 snapshot into RDS. GitHub Actions pushes images to ECR and deploys." />
+</picture>
+
 | Concern | Choice | Notes |
 |---|---|---|
 | Language | Python 3.13 | Strict type checking with Pyright |
