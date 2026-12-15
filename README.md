@@ -101,6 +101,17 @@ snapshot with:
 make ingest SNAPSHOT=/path/to/items.json
 ```
 
+Platinum God item images are shared spritesheets, so each item needs `sprite`
+coordinates. Save the Platinum God page and its `assets/main.css`, then add
+them to a snapshot before publishing:
+
+```bash
+uv run python -m scripts.add_sprites --html page.html --css main.css \
+  --input items.json --output items.with-sprites.json
+```
+
+The command lists items without a sprite; they keep `sprite: null`.
+
 AWS Scheduler also runs the batch against the private S3 snapshot.
 Production reserves `datasetVersion` equal to `example` (case-insensitive) for local fixtures. Both deployment and ingestion reject that version.
 
