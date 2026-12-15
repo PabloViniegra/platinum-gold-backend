@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Platinum Gold Backend — Arquitectura AWS</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#diagram-viewport">Saltar al diagrama</a>
+
+  <header class="topbar">
+    <div class="topbar-brand">
+      <span class="brand-mark" aria-hidden="true">PG</span>
+      <div>
+        <h1>Platinum Gold Backend — Infraestructura AWS</h1>
+        <p class="subtitle">Stack CloudFormation <code>platinum-gold</code> + <code>platinum-gold-registry</code> · Región por defecto <code>eu-west-1</code></p>
+      </div>
+    </div>
+
+    <div class="topbar-actions">
+      <div class="zoom-controls" role="group" aria-label="Controles de zoom">
+        <button type="button" class="icon-btn" id="zoom-out" aria-label="Alejar diagrama" title="Alejar (-)">−</button>
+        <span class="zoom-readout" id="zoom-level" aria-live="polite">100%</span>
+        <button type="button" class="icon-btn" id="zoom-in" aria-label="Acercar diagrama" title="Acercar (+)">+</button>
+        <button type="button" class="btn-secondary" id="zoom-reset" title="Restablecer vista (0)">Ajustar</button>
+      </div>
+      <button type="button" class="btn-secondary" id="theme-toggle" aria-pressed="false" title="Cambiar tema claro/oscuro">
+        Tema oscuro
+      </button>
+    </div>
+  </header>
+
+  <nav class="flow-bar" aria-label="Filtros de flujo de arquitectura">
+    <div class="flow-pills" role="group" aria-label="Seleccionar flujo">
+      <button type="button" class="flow-pill is-active" data-flow="all" aria-pressed="true">
+        <span class="pill-dot dot-all" aria-hidden="true"></span>
+        Vista completa
+      </button>
+      <button type="button" class="flow-pill" data-flow="api" aria-pressed="false">
+        <span class="pill-dot dot-api" aria-hidden="true"></span>
+        Tráfico API
+      </button>
+      <button type="button" class="flow-pill" data-flow="ingest" aria-pressed="false">
+        <span class="pill-dot dot-ingest" aria-hidden="true"></span>
+        Ingesta diaria
+      </button>
+      <button type="button" class="flow-pill" data-flow="cicd" aria-pressed="false">
+        <span class="pill-dot dot-cicd" aria-hidden="true"></span>
+        Despliegue CI/CD
+      </button>
+      <button type="button" class="flow-pill" data-flow="security" aria-pressed="false">
+        <span class="pill-dot dot-security" aria-hidden="true"></span>
+        Seguridad y Red
+      </button>
+    </div>
+
+    <p class="flow-summary" id="flow-summary" aria-live="polite">
+      Arquitectura serverless privada: Lambda en contenedores dual-stack IPv6 detrás de CloudFront + OAC SigV4, RDS PostgreSQL 17 privado y sin NAT Gateway.
+    </p>
+  </nav>
+
+  <div class="workspace">
+    <main class="canvas-panel" id="diagram-viewport" tabindex="0" aria-label="Lienzo interactivo de infraestructura AWS">
+      <div class="canvas-stage" id="canvas-stage">
+        <svg class="connections-layer" id="connections-svg" aria-hidden="true">
+          <defs>
+            <marker id="arrow-default" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+              <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="currentColor"></path>
+            </marker>
+          </defs>
+          <g id="edges-group"></g>
+          <g id="labels-group"></g>
+        </svg>
+
+        <div class="diagram-grid" id="diagram-grid">
+          <!-- Column 1: External & Edge -->
+          <section class="zone zone-external" aria-label="Clientes y Borde">
+            <div class="zone-header">
+              <span class="zone-badge badge-edge">Externo y Edge Global</span>
+              <span class="zone-meta">HTTPS · IPv6</span>
+            </div>
+            <div class="zone-stack">
+              <button type="button" class="node cat-client" data-node="clients" id="node-clients">
+                <div class="node-head">
+                  <span class="node-icon" aria-hidden="true">USR</span>
+                  <span class="node-type">Clientes / Frontend</span>
+                </div>
+                <strong class="node-title">Consumidores API</strong>
+                <span class="node-meta">GET / HEAD · Header X-API-Key</span>
+              </button>
+
+              <button type="button" class="node cat-edge" data-node="cloudfront" id="node-cloudfront">
+                <div class="node-head">
+                  <span class="node-icon" aria-hidden="true">CF</span>
+                  <span class="node-type">CloudFront · PriceClass_100</span>
+                </div>
+                <strong class="node-title">Distribution + Cache + OAC</strong>
+                <span class="node-meta">TLS 1.2 · MaxTTL 30s · Firma SigV4</span>
+              </button>
+
+              <button type="button" class="node cat-compute" data-node="fn-url" id="node-fn-url">
+                <div class="node-head">
+                  <span class="node-icon" aria-hidden="true">URL</span>
+                  <span class="node-type">Lambda Function URL</span>
+                </div>
+                <strong class="node-title">Url (AuthType: AWS_IAM)</strong>
+                <span class="node-meta">Solo invocable por CloudFront</span>
+              </button>
+
+              <button type="button" class="node cat-external" data-node="clerk" id="node-clerk">
+                <div class="node-head">
+                  <span class="node-icon" aria-hidden="true">CLK</span>
+                  <span class="node-type">Servicio Externo</span>
+                </div>
+                <strong class="node-title">Clerk Auth API</strong>
+                <span class="node-meta">Validación API Keys · HTTPS IPv6</span>
+              </button>
+            </div>
+          </section>
+
+          <!-- Column 2: VPC Dual-Stack -->
+          <section class="zone zone-vpc" aria-label="VPC Privada Dual-Stack">
+            <div class="zone-header">
+              <span class="zone-badge badge-network">VPC Network · 10.74.0.0/16 + IPv6</span>
+              <span class="zone-meta">Sin NAT Gateway · Subredes privadas dual-stack</span>
+            </div>
+
+            <div class="vpc-body">
+              <div class="subnet-row">
+                <div class="subnet-box">
+                  <div class="subnet-title">Subred <code>First</code> (AZ-a) · 10.74.0.0/24 + /64 IPv6</div>
+                </div>
+                <div class="subnet-box">
+                  <div class="subnet-title">Subred <code>Second</code> (AZ-b) · 10.74.1.0/24 + /64 IPv6</div>
+                </div>
+              </div>
+
+              <div class="sg-box sg-functions">
+                <div class="sg-label">
+                  <span>Security Group: <code>Functions</code></span>
+                  <span>Egress TCP 443 (::/0) · TCP 5432 (VPC)</span>
+                </div>
+                <div class="sg-grid">
+                  <button type="button" class="node cat-compute" data-node="lambda-api" id="node-lambda-api">
+                    <div class="node-head">
+                      <span class="node-icon" aria-hidden="true">λ</span>
+                      <span class="node-type">Lambda Container · api</span>
+                    </div>
+                    <strong class="node-title">Api (FastAPI + LWA)</strong>
+                    <span class="node-meta">Python 3.13 · 256 MB · 25s · :8080</span>
+                  </button>
+
+                  <button type="button" class="node cat-compute" data-node="lambda-ingest" id="node-lambda-ingest">
+                    <div class="node-head">
+                      <span class="node-icon" aria-hidden="true">λ</span>
+                      <span class="node-type">Lambda Container · ingest</span>
+                    </div>
+                    <strong class="node-title">Ingest (Batch + Alembic)</strong>
+                    <span class="node-meta">Python 3.13 · 512 MB · 840s</span>
+                  </button>
+                </div>
+              </div>
+
+              <div class="vpc-lower-grid">
+                <div class="sg-box sg-database">
+                  <div class="sg-label">
+                    <span>Security Group: <code>DatabaseAccess</code></span>
+                    <span>Ingress TCP 5432 solo desde <code>Functions</code></span>
+                  </div>
+                  <button type="button" class="node cat-database" data-node="rds" id="node-rds">
+                    <div class="node-head">
+                      <span class="node-icon" aria-hidden="true">DB</span>
+                      <span class="node-type">Amazon RDS · PostgreSQL 17</span>
+                    </div>
+                    <strong class="node-title">Database (db.t4g.micro)</strong>
+                    <span class="node-meta">20 GiB gp3 cifrado · Privado · Single-AZ</span>
+                  </button>
+                </div>
+
+                <div class="egress-box">
+                  <div class="sg-label">
+                    <span>Ruta <code>::/0</code> · <code>Routes</code></span>
+                  </div>
+                  <button type="button" class="node cat-network" data-node="egress-igw" id="node-egress-igw">
+                    <div class="node-head">
+                      <span class="node-icon" aria-hidden="true">EIGW</span>
+                      <span class="node-type">Egress-Only IGW</span>
+                    </div>
+                    <strong class="node-title">Outbound (IPv6)</strong>
+                    <span class="node-meta">Salida a SSM, S3 y Clerk sin NAT</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Column 3: Regional AWS Services -->
+          <section class="zone zone-regional" aria-label="Servicios Regionales AWS">
+            <div class="zone-header">
+              <span class="zone-badge badge-regional">Servicios Regionales AWS</span>
+              <span class="zone-meta">eu-west-1 · Dual-Stack</span>
+            </div>
+            <div class="zone-stack">
+              <button type="button" class="node cat-storage" data-node="s3" id="node-s3">
+                <div class="node-head">
+                  <span class="node-icon" aria-hidden="true">S3</span>
+                  <span class="node-type">Amazon S3 · Retain</span>
+                </div>
+                <strong class="node-title">Snapshots (items.json)</strong>
+                <span class="node-meta">AES256 · Versionado 7d · Solo TLS</span>
+              </button>
+
+              <button type="button" class="node cat-security" data-node="ssm" id="node-ssm">
+                <div class="node-head">
+                  <span class="node-icon" aria-hidden="true">SSM</span>
+                  <span class="node-type">Parameter Store</span>
+                </div>
+                <strong class="node-title">/platinum-gold/*</strong>
+                <span class="node-meta">4 SecureStrings · DB URLs + Clerk</span>
+              </button>
+
+              <button type="button" class="node cat-scheduler" data-node="scheduler" id="node-scheduler">
+                <div class="node-head">
+                  <span class="node-icon" aria-hidden="true">SCH</span>
+                  <span class="node-type">EventBridge Scheduler</span>
+                </div>
+                <strong class="node-title">Daily (04:00 UTC)</strong>
+                <span class="node-meta">cron(0 4 * * ? *) · action: ingest</span>
+              </button>
+
+              <button type="button" class="node cat-ops" data-node="cloudwatch" id="node-cloudwatch">
+                <div class="node-head">
+                  <span class="node-icon" aria-hidden="true">CW</span>
+                  <span class="node-type">CloudWatch Logs</span>
+                </div>
+                <strong class="node-title">ApiLogs &amp; IngestLogs</strong>
+                <span class="node-meta">Retención 7 días · /aws/lambda/*</span>
+              </button>
+
+              <button type="button" class="node cat-security" data-node="iam" id="node-iam">
+                <div class="node-head">
+                  <span class="node-icon" aria-hidden="true">IAM</span>
+                  <span class="node-type">Roles + Permissions Boundary</span>
+                </div>
+                <strong class="node-title">PlatinumGoldRuntimeBoundary</strong>
+                <span class="node-meta">ApiRole · IngestRole · SchedulerRole</span>
+              </button>
+            </div>
+          </section>
+
+          <!-- Bottom Row: CI/CD & Registry -->
+          <section class="zone zone-cicd" aria-label="CI/CD y Registro de Contenedores">
+            <div class="zone-header">
+              <span class="zone-badge badge-cicd">CI/CD y Despliegue Automatizado</span>
+              <span class="zone-meta">ci.yml · deploy.sh · Stack platinum-gold-registry</span>
+            </div>
+            <div class="cicd-row">
+              <button type="button" class="node cat-cicd" data-node="github" id="node-github">
+                <div class="node-head">
+                  <span class="node-icon" aria-hidden="true">GH</span>
+                  <span class="node-type">GitHub Actions · OIDC</span>
+                </div>
+                <strong class="node-title">CI &amp; Deploy (main)</strong>
+                <span class="node-meta">Ruff · Pyright · Pytest + PG17 · OIDC</span>
+              </button>
+
+              <button type="button" class="node cat-cicd" data-node="cfn" id="node-cfn">
+                <div class="node-head">
+                  <span class="node-icon" aria-hidden="true">CFN</span>
+                  <span class="node-type">AWS CloudFormation</span>
+                </div>
+                <strong class="node-title">infra/aws.yaml + registry.yaml</strong>
+                <span class="node-meta">Orquesta stacks, migración y /health/ready</span>
+              </button>
+
+              <button type="button" class="node cat-cicd" data-node="ecr" id="node-ecr">
+                <div class="node-head">
+                  <span class="node-icon" aria-hidden="true">ECR</span>
+                  <span class="node-type">Amazon ECR · Inmutable</span>
+                </div>
+                <strong class="node-title">Registry (api-* / ingest-*)</strong>
+                <span class="node-meta">Retiene 5 imágenes por prefijo · linux/amd64</span>
+              </button>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <footer class="canvas-legend" aria-label="Leyenda del diagrama">
+        <span class="legend-item"><i class="swatch cat-edge"></i>Edge / CDN</span>
+        <span class="legend-item"><i class="swatch cat-compute"></i>Compute (Lambda)</span>
+        <span class="legend-item"><i class="swatch cat-network"></i>Red / VPC IPv6</span>
+        <span class="legend-item"><i class="swatch cat-database"></i>Base de datos</span>
+        <span class="legend-item"><i class="swatch cat-storage"></i>Almacenamiento</span>
+        <span class="legend-item"><i class="swatch cat-security"></i>Seguridad / IAM / SSM</span>
+        <span class="legend-item"><i class="swatch cat-cicd"></i>CI/CD / ECR</span>
+        <span class="legend-hint">Haz clic en cualquier nodo para ver su especificación técnica · Arrastra para mover</span>
+      </footer>
+    </main>
+
+    <aside class="inspector" id="inspector" aria-label="Inspector de componente">
+      <div class="inspector-header">
+        <div>
+          <span class="inspector-kicker" id="inspector-kicker">Resumen de arquitectura</span>
+          <h2 id="inspector-title">Selecciona un recurso</h2>
+        </div>
+        <button type="button" class="icon-btn" id="inspector-clear" aria-label="Limpiar selección" title="Limpiar selección (Esc)" hidden>×</button>
+      </div>
+
+      <div class="inspector-body" id="inspector-body">
+        <p class="inspector-desc">
+          Haz clic en cualquier nodo del diagrama para inspeccionar su recurso CloudFormation, configuración de red, permisos IAM y conexiones exactas definidas en el repositorio.
+        </p>
+
+        <section class="spec-section">
+          <h3>Decisiones clave de diseño</h3>
+          <ul class="spec-list">
+            <li><strong>Cero NAT Gateway:</strong> Subredes dual-stack + Egress-Only IGW permiten salir por IPv6 hacia SSM, S3 y Clerk sin coste fijo de NAT.</li>
+            <li><strong>Origen bloqueado con SigV4:</strong> La Function URL exige <code>AWS_IAM</code> y solo acepta peticiones firmadas por CloudFront OAC.</li>
+            <li><strong>Mínimo privilegio en DB:</strong> <code>catalog_api</code> solo lee el catálogo y escribe cuotas; <code>catalog_owner</code> ejecuta Alembic e ingesta.</li>
+            <li><strong>Despliegue inmutable:</strong> ECR con tags inmutables y <code>deploy.sh --ci</code> validado mediante GitHub OIDC.</li>
+          </ul>
+        </section>
+
+        <section class="spec-section">
+          <h3>Atajos de teclado</h3>
+          <dl class="kv-list">
+            <div><dt>1 – 5</dt><dd>Cambiar filtro de flujo</dd></div>
+            <div><dt>+ / − / 0</dt><dd>Acercar, alejar o ajustar zoom</dd></div>
+            <div><dt>Esc</dt><dd>Limpiar nodo seleccionado</dd></div>
+          </dl>
+        </section>
+      </div>
+    </aside>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
